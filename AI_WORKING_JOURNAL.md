@@ -34,6 +34,32 @@ An insurer handling motor and property claims across six markets needs a platfor
 
 ## Entries
 
+### 2026-12-08 — Planning with Claude in chat (before coding)
+
+**Date:** 2026-12-08
+**Task:** Understand the take-home brief, plan the approach, and draft a prompt sequence for building it.
+
+**My prompt:**
+> I asked Claude in chat to analyse the take-home brief and a public repo's journal and write step-by-step prompts for this tool.
+
+**What AI proposed:**
+- A breakdown of the deliverables.
+- A phase-by-phase plan.
+- Draft prompt templates for this tool.
+
+**Reference material:**
+- I also read a publicly available repo from someone else who did the same assessment, for its structure and ideas only. No code was copied, and anything I use from it will be flagged in the relevant journal entry.
+
+**What I accepted:**
+- The slice-by-slice approach, contract-before-code, and logging the journal after every step.
+
+**What I challenged:**
+- I pushed back on microservices, because several services plus Kafka plumbing would take the time meant for domain logic and tests. I argued for one app with internal modules.
+- I also noticed the chat had not given decisions for the client-name entry.
+
+**What I overrode and why:**
+- Nothing yet.
+
 ### 2026-12-08 — Project setup: working rules, journal and problem statement
 
 **Date:** 2026-12-08
@@ -59,4 +85,25 @@ An insurer handling motor and property claims across six markets needs a platfor
 - Nothing in this step.
 
 **What I overrode and why:**
-- Replaced the redacted docs/BRIEF.md with a neutral docs/PROBLEM.md paraphrase. Even a redacted copy of the original brief is still the client's material, so the repo only keeps my own neutral summary.
+- See "Removing the client name and branding" below.
+
+### 2026-12-08 — Removing the client name and branding
+
+**Date:** 2026-12-08
+**Task:** Keep the repo free of the client's name, logos and proprietary material, as the brief requires.
+
+**My prompt:**
+> Never include any client name, logo, branding or proprietary wording anywhere (code, docs, comments, seed data). Project name is "claims-platform".
+
+**What AI proposed:**
+- In my earlier planning chat (see "Planning with Claude in chat" above): the neutral name "claims-platform", the no-client-wording rule, and a final scan before submission.
+- In this session: turned my rule into CLAUDE.md, and added on its own a rule against committing absolute local paths, because the folder this repo sits in is named after the client.
+
+**What I accepted:**
+- The absolute-path rule the AI added, because the parent folder name contains the client name.
+
+**What I challenged:**
+- Nothing.
+
+**What I overrode and why:**
+- Replaced the earlier redacted docs/BRIEF.md with a neutral docs/PROBLEM.md paraphrase, because even a redacted copy of the brief is still the client's material.
