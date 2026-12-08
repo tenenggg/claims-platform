@@ -58,6 +58,9 @@ public sealed class Claim
     public Guid IdempotencyKey { get; private set; }
     public string RequestHash { get; private set; } = null!;
 
+    // Row version (Postgres xmin): a save fails if someone else changed the claim since it was read.
+    public uint Version { get; private set; }
+
     public IReadOnlyList<ClaimStatusHistory> History => _history;
 
     public static Claim Submit(
@@ -104,5 +107,13 @@ public sealed class Claim
             claim.Id, HistoryAction.Submitted, fromStatus: null, ClaimStatus.Submitted, claimant.Id, claimant.Role, note: null, now));
 
         return claim;
+    }
+
+    public void PickUp(User officer, DateTimeOffset now)
+    {
+        var from = Status;
+        Status = ClaimLifecycle.Next(from, ClaimAction.PickUp);
+        AssignedOfficerId = officer.Id;
+        _history.Add(new ClaimStatusHistory(Id, HistoryAction.PickedUp, from, Status, officer.Id, officer.Role, note: null, now));
     }
 }

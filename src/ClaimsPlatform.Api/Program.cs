@@ -21,7 +21,11 @@ builder.Services.AddSingleton(TimeProvider.System);
 var connectionString = builder.Configuration.GetConnectionString("Claims")
     ?? throw new InvalidOperationException("Connection string 'Claims' is not configured.");
 builder.Services.AddSingleton(_ => NpgsqlDataSource.Create(connectionString));
-builder.Services.AddDbContext<AppDbContext>((sp, o) => o.UseNpgsql(sp.GetRequiredService<NpgsqlDataSource>()));
+builder.Services.AddDbContext<AppDbContext>((sp, o) => o.UseNpgsql(
+    sp.GetRequiredService<NpgsqlDataSource>(),
+    // Pin the history table's schema. Unqualified, Postgres resolves it through search_path ("$user", public),
+    // and a database user named like one of our schemas would make EF look in a different table on the next start.
+    npgsql => npgsql.MigrationsHistoryTable("__EFMigrationsHistory", "public")));
 
 builder.Services.AddClaimsAuth(builder.Configuration);
 

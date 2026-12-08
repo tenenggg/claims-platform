@@ -4,6 +4,13 @@ namespace ClaimsPlatform.Api.Infrastructure;
 public static class ApiResults
 {
     public const string IdempotencyKeyReused = "idempotency_key_reused";
+    public const string InvalidTransition = "invalid_transition";
+    public const string ConcurrencyConflict = "concurrency_conflict";
+
+    public static IResult InvalidTransitionResult(string detail) => Conflict(InvalidTransition, detail);
+
+    public static IResult ConcurrencyConflictResult() =>
+        Conflict(ConcurrencyConflict, "The claim was changed by someone else. Reload it and try again.");
 
     public static IResult Conflict(string code, string detail) =>
         Results.Problem(

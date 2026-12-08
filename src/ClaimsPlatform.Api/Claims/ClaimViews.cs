@@ -18,6 +18,11 @@ public sealed record ClaimSummary(
     Guid Id, string Reference, ClaimStatus Status, ClaimLine Line, IncidentType IncidentType,
     string MarketCode, decimal AmountClaimed, string Currency, DateTimeOffset SubmittedAt);
 
+public sealed record StaffClaimSummary(
+    Guid Id, string Reference, ClaimStatus Status, ClaimLine Line, IncidentType IncidentType,
+    string MarketCode, decimal AmountClaimed, string Currency, DateTimeOffset SubmittedAt,
+    UserSummary? AssignedOfficer);
+
 // What a claimant sees: no reserves, reserve changes, internal notes or reassignments.
 public sealed record ClaimantClaimView(
     Guid Id, string Reference, ClaimStatus Status, ClaimLine Line, IncidentType IncidentType,
@@ -42,6 +47,10 @@ public static class ClaimViews
 {
     public static ClaimSummary Summary(Claim c) =>
         new(c.Id, c.Reference, c.Status, c.Line, c.IncidentType, c.Market.Code, c.AmountClaimed, c.Currency, c.SubmittedAt);
+
+    public static StaffClaimSummary StaffSummary(Claim c) =>
+        new(c.Id, c.Reference, c.Status, c.Line, c.IncidentType, c.Market.Code, c.AmountClaimed, c.Currency, c.SubmittedAt,
+            c.AssignedOfficer is null ? null : UserSummary.From(c.AssignedOfficer));
 
     public static ClaimantClaimView ForClaimant(Claim c) =>
         new(c.Id, c.Reference, c.Status, c.Line, c.IncidentType, c.Market.Code, c.AmountClaimed, c.Currency, c.SubmittedAt,

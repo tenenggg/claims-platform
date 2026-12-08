@@ -39,6 +39,16 @@ public sealed class HealthTests(PostgresFixture postgres)
     }
 
     [Fact]
+    public async Task Api_restarts_against_an_already_migrated_database()
+    {
+        // The shared API has already migrated this database; a second start must find the history and do nothing.
+        await using var restarted = new ApiFactory(postgres.ConnectionString);
+        using var client = restarted.CreateClient();
+
+        (await client.GetAsync("/api/health")).StatusCode.ShouldBe(HttpStatusCode.OK);
+    }
+
+    [Fact]
     public async Task Unknown_route_returns_404_problem_details()
     {
         using var client = postgres.Api.CreateClient();

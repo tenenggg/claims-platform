@@ -50,6 +50,9 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
         model.Entity<Claim>(e =>
         {
             e.ToTable("claims", "claims");
+            // Ids are set in code (UUID v7), so EF must insert new rows instead of assuming they exist.
+            e.Property(c => c.Id).ValueGeneratedNever();
+            e.Property(c => c.Version).IsRowVersion();
             e.Property(c => c.Number).HasDefaultValueSql("nextval('claims.claim_number_seq')");
             e.HasIndex(c => c.Number).IsUnique();
             e.Ignore(c => c.Reference);
@@ -66,6 +69,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
         model.Entity<ClaimStatusHistory>(e =>
         {
             e.ToTable("claim_status_history", "claims");
+            e.Property(h => h.Id).ValueGeneratedNever();
             e.HasOne(h => h.Actor).WithMany().HasForeignKey(h => h.ActorUserId).OnDelete(DeleteBehavior.Restrict);
             e.Ignore(h => h.IsVisibleToClaimant);
             e.HasIndex(h => new { h.ClaimId, h.OccurredAt });

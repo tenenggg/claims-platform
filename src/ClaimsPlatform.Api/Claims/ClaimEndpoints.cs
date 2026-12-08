@@ -17,6 +17,10 @@ public static class ClaimEndpoints
         group.MapGet("/mine", MineAsync).RequireAuthorization(Policies.Claimant);
         group.MapGet("/{id:guid}", GetAsync);
 
+        group.MapGet("/queue", QueueAsync).RequireAuthorization(Policies.Officer);
+        group.MapGet("/assigned", AssignedAsync).RequireAuthorization(Policies.Officer);
+        group.MapPost("/{id:guid}/pick-up", PickUpAsync).RequireAuthorization(Policies.Officer);
+
         return app;
     }
 
@@ -107,6 +111,60 @@ public static class ClaimEndpoints
         return caller.Role == Role.Claimant
             ? Results.Ok(ClaimViews.ForClaimant(claim!))
             : Results.Ok(ClaimViews.ForStaff(claim!));
+    }
+
+    private static async Task<IResult> QueueAsync(HttpContext context, AppDbContext db, CancellationToken ct)
+    {
+        var caller = CurrentUser.From(context.User);
+        var claims = await db.Claims.AsNoTracking().Include(c => c.Market)
+            .Where(c => c.MarketId == caller.MarketId && c.Status == ClaimStatus.Submitted && c.AssignedOfficerId == null)
+            .OrderBy(c => c.SubmittedAt).ThenBy(c => c.Number)
+            .ToListAsync(ct);
+        return Results.Ok(claims.Select(ClaimViews.StaffSummary));
+    }
+
+    private static async Task<IResult> AssignedAsync(HttpContext context, AppDbContext db, CancellationToken ct)
+    {
+        var caller = CurrentUser.From(context.User);
+        var claims = await db.Claims.AsNoTracking().Include(c => c.Market).Include(c => c.AssignedOfficer).ThenInclude(u => u!.Market)
+            .Where(c => c.AssignedOfficerId == caller.Id && ClaimLifecycle.OpenStatuses.Contains(c.Status))
+            .OrderBy(c => c.SubmittedAt).ThenBy(c => c.Number)
+            .ToListAsync(ct);
+        return Results.Ok(claims.Select(ClaimViews.StaffSummary));
+    }
+
+    private static async Task<IResult> PickUpAsync(Guid id, HttpContext context, AppDbContext db, TimeProvider clock, CancellationToken ct)
+    {
+        var caller = CurrentUser.From(context.User);
+        var claim = await db.Claims.SingleOrDefaultAsync(c => c.Id == id, ct);
+        if (claim is null || claim.MarketId != caller.MarketId)
+        {
+            return ApiResults.NotFound("Claim not found.");
+        }
+
+        var officer = await db.Users.SingleAsync(u => u.Id == caller.Id, ct);
+        return await ActAsync(db, claim, () => claim.PickUp(officer, clock.GetUtcNow()), ct);
+    }
+
+    // Applies a lifecycle action and saves it, turning lifecycle and concurrency failures into 409s.
+    private static async Task<IResult> ActAsync(AppDbContext db, Claim claim, Action action, CancellationToken ct)
+    {
+        try
+        {
+            action();
+            await db.SaveChangesAsync(ct);
+        }
+        catch (InvalidTransitionException ex)
+        {
+            return ApiResults.InvalidTransitionResult(ex.Message);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            return ApiResults.ConcurrencyConflictResult();
+        }
+
+        db.ChangeTracker.Clear();
+        return Results.Ok(ClaimViews.ForStaff((await LoadAsync(db, claim.Id, ct))!));
     }
 
     private static IResult RepeatResult(Claim existing, string requestHash) =>

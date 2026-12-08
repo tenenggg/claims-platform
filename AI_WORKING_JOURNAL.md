@@ -296,3 +296,33 @@ An insurer handling motor and property claims across six markets needs a platfor
 
 **What I overrode and why:**
 - Nothing.
+
+### 2026-12-08 — Slice 2: officer queue, pick-up, state machine and concurrency
+
+**Date:** 2026-12-08
+**Task:** Officer queue and assigned list, picking up a claim, the claim lifecycle as a transition table, and optimistic concurrency.
+
+**My prompt:**
+> Approved the slice 2 plan as proposed.
+
+**What AI proposed:**
+- Plan:
+  - `GET /api/claims/queue`, `GET /api/claims/assigned` and `POST /api/claims/{id}/pick-up`.
+  - The full lifecycle table from ARCHITECTURE.md written as data, with only pick-up wired up now.
+  - A row version mapped to Postgres `xmin`, with lifecycle and concurrency failures mapped to 409 `invalid_transition` and `concurrency_conflict`.
+  - Tests: every transition in the table; a database-level stale-save test; a two-officer race over HTTP.
+- During the build:
+  - Edited the `xmin` migration by hand to be empty, because `xmin` is a Postgres system column that already exists.
+  - The assigned list is ordered oldest first.
+- Bugs found and fixed:
+  - **History rows were saved as updates.** EF Core assumed application-set ids were database-generated, so new history rows were treated as existing ones. Ids are now marked as set by the application.
+  - **The API failed on its second start (a slice 1 bug).** The database user `claims` shares its name with the `claims` schema, so after the first start EF looked for its migration history in the wrong schema and re-ran every migration. The history table is now pinned to `public`; the test database uses the same user and name as Compose; a restart test proves the fix. The empty stray history table left in the local Compose database was dropped.
+
+**What I accepted:**
+- The plan, the build choices and both fixes, as listed above.
+
+**What I challenged:**
+- Nothing.
+
+**What I overrode and why:**
+- Nothing.

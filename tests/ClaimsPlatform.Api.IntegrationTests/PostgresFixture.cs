@@ -6,7 +6,12 @@ namespace ClaimsPlatform.Api.IntegrationTests;
 // Tests don't reset the database, so each test creates the data it needs and asserts only on that.
 public sealed class PostgresFixture : IAsyncLifetime
 {
-    private readonly PostgreSqlContainer _container = new PostgreSqlBuilder("postgres:17").Build();
+    // Same database user and name as docker-compose.yml, so tests see what local runs see.
+    private readonly PostgreSqlContainer _container = new PostgreSqlBuilder("postgres:17")
+        .WithUsername("claims")
+        .WithPassword("claims")
+        .WithDatabase("claims")
+        .Build();
 
     public string ConnectionString => _container.GetConnectionString();
 
