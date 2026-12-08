@@ -331,6 +331,104 @@ namespace ClaimsPlatform.Api.Infrastructure.Migrations
                         });
                 });
 
+            modelBuilder.Entity("ClaimsPlatform.Api.Insights.MarketExposure", b =>
+                {
+                    b.Property<string>("MarketCode")
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)");
+
+                    b.Property<string>("Line")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<string>("Status")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<int>("ClaimCount")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Currency")
+                        .IsRequired()
+                        .HasMaxLength(3)
+                        .HasColumnType("character varying(3)");
+
+                    b.Property<decimal>("ReserveTotal")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.HasKey("MarketCode", "Line", "Status");
+
+                    b.ToTable("market_exposure", "insights");
+                });
+
+            modelBuilder.Entity("ClaimsPlatform.Api.Insights.OfficerDailyPerformance", b =>
+                {
+                    b.Property<Guid>("OfficerId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateOnly>("Date")
+                        .HasColumnType("date");
+
+                    b.Property<int>("ApprovedCount")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("ClosedCount")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("DecisionCount")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("MarketCode")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)");
+
+                    b.Property<int>("RejectedCount")
+                        .HasColumnType("integer");
+
+                    b.Property<long>("TotalDecisionSeconds")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("OfficerId", "Date");
+
+                    b.ToTable("officer_daily_performance", "insights");
+                });
+
+            modelBuilder.Entity("ClaimsPlatform.Api.Insights.OfficerWorkload", b =>
+                {
+                    b.Property<string>("MarketCode")
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)");
+
+                    b.Property<Guid>("OfficerId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Status")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<int>("OpenCount")
+                        .HasColumnType("integer");
+
+                    b.HasKey("MarketCode", "OfficerId", "Status");
+
+                    b.ToTable("officer_workload", "insights");
+                });
+
+            modelBuilder.Entity("ClaimsPlatform.Api.Insights.ProcessedEvent", b =>
+                {
+                    b.Property<Guid>("EventId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("ProcessedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("EventId");
+
+                    b.ToTable("processed_events", "insights");
+                });
+
             modelBuilder.Entity("ClaimsPlatform.Api.Outbox.OutboxMessage", b =>
                 {
                     b.Property<Guid>("Id")

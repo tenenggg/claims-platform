@@ -2,13 +2,15 @@ using ClaimsPlatform.Api.Claims;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using ClaimsPlatform.Api.Identity;
+using ClaimsPlatform.Api.Insights;
 using ClaimsPlatform.Api.Outbox;
 using ClaimsPlatform.Api.Reference;
 using Microsoft.EntityFrameworkCore;
 
 namespace ClaimsPlatform.Api.Infrastructure;
 
-// Write model for the Claims and Identity modules. Insights gets its own context (slice 5).
+// One context for all modules, each in its own schema (claims, identity, insights). Insights tables are only
+// written by the Insights projector from claim events; a separate context per module was more ceremony than this build needs.
 public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(options)
 {
     public const string IdempotencyIndexName = "ux_claims_claimant_idempotency_key";
@@ -19,6 +21,10 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     public DbSet<ClaimStatusHistory> ClaimStatusHistory => Set<ClaimStatusHistory>();
     public DbSet<ReserveChange> ReserveChanges => Set<ReserveChange>();
     public DbSet<OutboxMessage> OutboxMessages => Set<OutboxMessage>();
+    public DbSet<OfficerWorkload> OfficerWorkloads => Set<OfficerWorkload>();
+    public DbSet<MarketExposure> MarketExposures => Set<MarketExposure>();
+    public DbSet<OfficerDailyPerformance> OfficerDailyPerformance => Set<OfficerDailyPerformance>();
+    public DbSet<ProcessedEvent> ProcessedEvents => Set<ProcessedEvent>();
 
     public static readonly JsonSerializerOptions EventJson = new(JsonSerializerDefaults.Web)
     {
@@ -138,6 +144,35 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             e.HasOne(r => r.Actor).WithMany().HasForeignKey(r => r.ActorUserId).OnDelete(DeleteBehavior.Restrict);
             e.Property(r => r.Reason).HasMaxLength(2000);
             e.HasIndex(r => new { r.ClaimId, r.OccurredAt });
+        });
+
+        model.Entity<OfficerWorkload>(e =>
+        {
+            e.ToTable("officer_workload", "insights");
+            e.HasKey(w => new { w.MarketCode, w.OfficerId, w.Status });
+            e.Property(w => w.MarketCode).HasMaxLength(10);
+        });
+
+        model.Entity<MarketExposure>(e =>
+        {
+            e.ToTable("market_exposure", "insights");
+            e.HasKey(x => new { x.MarketCode, x.Line, x.Status });
+            e.Property(x => x.MarketCode).HasMaxLength(10);
+            e.Property(x => x.Currency).HasMaxLength(3);
+        });
+
+        model.Entity<OfficerDailyPerformance>(e =>
+        {
+            e.ToTable("officer_daily_performance", "insights");
+            e.HasKey(p => new { p.OfficerId, p.Date });
+            e.Property(p => p.MarketCode).HasMaxLength(10);
+        });
+
+        model.Entity<ProcessedEvent>(e =>
+        {
+            e.ToTable("processed_events", "insights");
+            e.HasKey(p => p.EventId);
+            e.Property(p => p.EventId).ValueGeneratedNever();
         });
     }
 }

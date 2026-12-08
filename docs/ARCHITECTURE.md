@@ -52,9 +52,9 @@ Angular app ──REST──▶ ASP.NET Core API (modular monolith)
 | ClaimStatusHistory | Id, ClaimId, Action, FromStatus, ToStatus, ActorUserId, ActorRole, Note, OccurredAt | Carries info request text, claimant replies and the approval note. Reassignments and reserve changes are logged here without a status change |
 | ReserveChange | Id, ClaimId, OldAmount, NewAmount, Reason, ActorUserId, OccurredAt | Records every reserve change (each one also gets a `reserve_changed` history row) |
 | OutboxMessage | Id (= event id), Type, Key (claim id), Payload (jsonb), OccurredAt, PublishedAt?, Attempts, LastError? | Written in the same transaction as the claim change |
-| OfficerWorkload *(insights)* | OfficerId, MarketId, open claims by status | Current state, updated from events |
-| OfficerDailyPerformance *(insights)* | OfficerId, MarketId, Date, ClosedCount, ApprovedCount, RejectedCount, DecisionCount, TotalDecisionSeconds | One row per officer per day, so performance can be filtered by period (P2). Closed = Settled or Rejected; decision = Approved or Rejected |
-| MarketExposure *(insights)* | MarketId, Line, Status, Currency, ReserveTotal, ClaimCount | Updated from events |
+| OfficerWorkload *(insights)* | MarketCode, OfficerId, Status, OpenCount | Current state, updated from events. Unassigned Submitted claims are counted under an empty officer id |
+| OfficerDailyPerformance *(insights)* | OfficerId, MarketCode, Date, ClosedCount, ApprovedCount, RejectedCount, DecisionCount, TotalDecisionSeconds | One row per officer per day, so performance can be filtered by period (P2). Closed = Settled or Rejected; decision = Approved or Rejected |
+| MarketExposure *(insights)* | MarketCode, Line, Status, Currency, ReserveTotal, ClaimCount | Updated from events; open statuses only |
 | ProcessedEvent *(insights)* | EventId, ProcessedAt | Makes the consumer idempotent |
 
 Relationships: Market 1–* Claim · Market 1–* User (officers) · Claimant 1–* Claim · Officer 0..1–* assigned Claim · Claim 1–* ClaimStatusHistory · Claim 1–* ReserveChange.
@@ -242,11 +242,17 @@ Claimants don't see reserves, reserve changes, internal rejection notes or reass
 | POST | `/api/claims/{id}/assign` | Manager | `{officerId}` (an officer in the claim's market) | 200 `StaffClaimView`. Submitted → UnderReview; in UnderReview or InfoRequested the officer changes and the status stays the same | 400 (unknown officer or wrong market), 403, 404, 409 (Approved, Rejected or Settled; conflict) |
 | GET | `/api/insights/workload` | Manager (any market); officer (own market only) | Query: `market?` | 200 `[{marketCode, unassignedCount, officers[{officer: UserSummary, openByStatus{status: count}}]}]` | 400, 403 |
 | GET | `/api/insights/performance` | Manager (any market); officer (own market only) | Query: `market?, from?, to?` (default: last 30 days) | 200 `[{officer: UserSummary, marketCode, closedCount, approvedCount, rejectedCount, avgDaysToDecision}]` | 400 (from after to), 403 |
-| GET | `/api/insights/exposure` | Manager | Query: `market?, line?` | 200 `[{marketCode, currency, line, status, claimCount, reserveTotal}]` + `totalsByCurrency[{currency, reserveTotal}]` | 400, 403 |
+| GET | `/api/insights/exposure` | Manager | Query: `market?, line?` | 200 `{items[{marketCode, currency, line, status, claimCount, reserveTotal}], totalsByCurrency[{currency, reserveTotal}]}` | 400, 403 |
 
 Officers see workload and performance for their own market only, because the brief says claims staff see team workload and performance (R5). For an officer, `market` defaults to their own, and asking for another market returns 403. Exposure is manager-only. Performance is summed from `OfficerDailyPerformance` rows between `from` and `to`, which are inclusive dates in UTC. `avgDaysToDecision` is `null` when the officer has no decisions in the period.
 
-Insights data comes from the Kafka-fed projections, so it can lag a few seconds behind the claim endpoints. There's no FX conversion, so totals are grouped by currency (M2).
+Insights data comes from the Kafka-fed projections, so it can lag a few seconds behind the claim endpoints (under a second when measured locally). There's no FX conversion, so totals are grouped by currency (M2). Workload and performance list every officer in the market, including those with nothing open.
+
+**How the projections are updated.** Each event carries the claim's state before and after the change (see the payload table), so the consumer never reads the claims tables:
+- **Workload and exposure:** take the claim out of its previous (officer, status) bucket and the previous reserve out of its previous (market, line, status) bucket, then add it to the current ones. Only open statuses are counted, so a rejected or settled claim simply drops out. A reserve change keeps the status, so only the total moves.
+- **Performance:** ClaimApproved and ClaimRejected add a decision (and the submitted-to-decided time) to the officer's row for the event's UTC date; ClaimRejected and ClaimSettled add a closed claim.
+- **Idempotency and offsets:** the event id goes into `ProcessedEvent` in the same transaction, and the Kafka offset is committed only after it. If the database is down, the consumer goes back to the same message and retries. An unreadable message or an unknown payload version is logged and skipped.
+- **Restart after a hard kill:** a consumer that was killed without closing stays in the consumer group until its session times out (about 45 seconds), so the dashboards pause for that long. A normal shutdown closes the consumer and the pause doesn't happen.
 
 ## Libraries
 
@@ -296,6 +302,7 @@ These are left out on purpose to fit the 5-hour cap. Each is a known gap, not an
 - ETag/If-Match for stale screens.
 - A schema registry (versioned JSON is used instead).
 - A dead-letter topic, and retries beyond the basics.
+- Rebuilding or reconciling the Insights projections. If they drift from the claims data (for example after a skipped event), the fix is to clear the insights tables and replay `claims.events` from the start with a new consumer group. There's no tool or check for this.
 - Scaling and resilience (high availability).
 - Containerising the API.
 - Deployment, CI/CD and cloud infrastructure (local only).

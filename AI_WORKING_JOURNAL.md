@@ -399,3 +399,39 @@ An insurer handling motor and property claims across six markets needs a platfor
 
 **What I overrode and why:**
 - Nothing.
+
+### 2026-12-08 — Slice 5: Insights consumer and dashboards
+
+**Date:** 2026-12-08
+**Task:** Keep the dashboard read tables up to date from `claims.events`, and serve the workload, performance and exposure dashboards from them.
+
+**My prompt:**
+> Approved the slice 5 plan.
+
+**What AI proposed:**
+- Plan:
+  - A Kafka consumer in the same process (group `insights`, starting from the earliest message, manual offset commits) that applies each event to read tables in an `insights` schema: officer workload, market exposure and officer daily performance.
+  - Each event carries the claim's state before and after the change, so the claim is moved from its old bucket to its new one. Insights never reads the claims tables.
+  - The event id is stored in the same transaction as the read-table changes, so a redelivered event is counted once. The offset is committed only after that transaction.
+  - Endpoints as in the API contract: officers see their own market only, exposure is manager-only, and `from` after `to` is a 400.
+  - "Rebuilding the dashboard tables if they drift" is listed under "Deliberately not building" rather than built.
+- During the build:
+  - One database context with a separate `insights` schema, instead of a separate Insights context. Two contexts would mean two sets of migrations.
+  - Insights tables store the market code, not the market id, because the events carry the code.
+  - The exposure response is one object, `{items, totalsByCurrency}`. The contract row is updated to say so.
+  - Workload and performance list every officer in the market, including officers with nothing open.
+  - If the database is down, the consumer goes back to the same message and retries. An unreadable message or an unknown payload version is logged and skipped.
+  - A `Kafka:ConsumerEnabled` setting, so tests without Kafka still run.
+- Found in the smoke test:
+  - After the API is force-killed, its consumer stays in the group for about 45 seconds, so a quick restart pauses the dashboards for that long. A normal shutdown doesn't. Documented rather than changed.
+  - With the API running, a new claim reached the dashboard in about 0.8 seconds.
+- A test fix: one test's decision time crossed midnight into the next day. The test now uses a time that stays on the queried date.
+
+**What I accepted:**
+- The plan, the build choices and the documented restart pause, as listed above.
+
+**What I challenged:**
+- Nothing.
+
+**What I overrode and why:**
+- Nothing.

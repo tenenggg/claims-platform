@@ -9,11 +9,15 @@ public sealed class KafkaOptions
 {
     public const string Section = "Kafka";
 
-    // Registers the producer and creates the topic at startup.
+    // Switches on everything that talks to Kafka: the outbox publisher and the Insights consumer.
     public bool Enabled { get; init; }
 
     // Runs the background loop that publishes the outbox. Tests switch it off to publish on demand.
     public bool PublisherEnabled { get; init; } = true;
+
+    // Runs the Insights consumer that keeps the dashboard read tables up to date.
+    public bool ConsumerEnabled { get; init; } = true;
+    public string ConsumerGroup { get; init; } = "insights";
 
     public string BootstrapServers { get; init; } = "localhost:9092";
     public string Topic { get; init; } = "claims.events";

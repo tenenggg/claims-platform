@@ -3,6 +3,7 @@ using ClaimsPlatform.Api.Claims;
 using ClaimsPlatform.Api.Health;
 using ClaimsPlatform.Api.Identity;
 using ClaimsPlatform.Api.Infrastructure;
+using ClaimsPlatform.Api.Insights;
 using ClaimsPlatform.Api.Outbox;
 using ClaimsPlatform.Api.Reference;
 using Microsoft.EntityFrameworkCore;
@@ -31,6 +32,7 @@ builder.Services.AddDbContext<AppDbContext>((sp, o) => o.UseNpgsql(
 builder.Services.AddClaimsAuth(builder.Configuration);
 // The publisher creates the Kafka topic on first use, so the API starts and accepts claims even if Kafka is down.
 builder.Services.AddOutboxPublishing(builder.Configuration);
+builder.Services.AddInsights(builder.Configuration);
 
 var app = builder.Build();
 
@@ -56,6 +58,7 @@ app.MapReferenceDataEndpoints();
 app.MapClaimEndpoints();
 app.MapClaimActionEndpoints();
 app.MapManagerEndpoints();
+app.MapInsightsEndpoints();
 
 if (app.Configuration.GetValue<bool>("DevAuth:Enabled"))
 {
