@@ -107,3 +107,28 @@ An insurer handling motor and property claims across six markets needs a platfor
 
 **What I overrode and why:**
 - Replaced the earlier redacted docs/BRIEF.md with a neutral docs/PROBLEM.md paraphrase, because even a redacted copy of the brief is still the client's material.
+
+### 2026-12-08 — Assumptions and open questions
+
+**Date:** 2026-12-08
+**Task:** Summarise the problem statement, list assumptions on the underspecified parts, questions for the hiring panel, and what's out of scope, then record the approved version in docs/ASSUMPTIONS.md.
+
+**My prompt:**
+> Summarise docs/PROBLEM.md in your own words. List your assumptions on claim types, the six markets, roles, performance, liability exposure and settlement, marking each "confirm / change". List questions for the hiring panel and what's out of scope for a 5-hour build. Don't decide for me.
+>
+> Follow-up: write docs/ASSUMPTIONS.md with my corrections to C3, C4, M3, L4 and S4, everything else confirmed, plus the panel questions, the out-of-scope list and an "Open until the panel answers" section.
+
+**What AI proposed:**
+- A summary of the problem, and a flag that the brief names two actor types but also mentions managers.
+- 27 assumptions across claim types, markets, roles, lifecycle, performance, liability exposure and settlement.
+- 11 questions for the hiring panel and an out-of-scope list.
+- Pushback: liability exposure (E1) is the assumption with the most consequences, the manager role (R3) should be settled early, and Kafka needs a convincing reason in a single app with internal modules.
+
+**What I accepted:**
+- The AI's assumption list as the baseline, the reserve-based exposure model (E1), and the cuts to M3, C3, C4 and L4 that came from the planning chat.
+
+**What I challenged:**
+- Nothing beyond the overrides above.
+
+**What I overrode and why:**
+- Narrowed M3, C3, C4 and L4 to protect the 5-hour cap: one market per officer (no link table), one line-specific field per claim type, no policy table, and no notification entity. Each cut removes a table or feature that would take time from domain logic and tests.
