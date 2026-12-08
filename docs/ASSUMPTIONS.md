@@ -26,14 +26,14 @@ The problem statement (docs/PROBLEM.md) is deliberately underspecified. These ar
 |---|---|---|
 | R1 | Claimants see only their own claims. | Confirmed |
 | R2 | Claims officers take claims from their market's queue and can only act on claims assigned to them. | Confirmed |
-| R3 | A manager is a staff role with dashboards and can reassign claims. It's not a separate app. | Confirmed |
+| R3 | A manager is a staff role with dashboards across all six markets and can reassign claims that are under review or waiting for info. It's not a separate app. | Confirmed |
 | R4 | Login is a stub (seeded users with simple tokens, or a role header), not a real identity provider. | Confirmed |
 
 ## Lifecycle
 
 | # | Assumption | Status |
 |---|---|---|
-| L1 | Statuses: Submitted → Under review → (Info requested ⇄ Under review) → Approved → Settled, or → Rejected. Rejected and Settled are final. | Confirmed |
+| L1 | Statuses: Submitted → Under review → (Info requested ⇄ Under review) → Approved → Settled, or → Rejected from Under review or Info requested. Rejected and Settled are final. | Changed |
 | L2 | Officers take claims themselves (pull). Managers can reassign. | Confirmed |
 | L3 | An info request is free text. The claimant replies in text. Attachments are metadata only, or left out. | Confirmed |
 | L4 | No notification entity. The claimant sees info requests and decisions on the claim detail page, from the claim's status history. | Changed |
@@ -45,7 +45,7 @@ The problem statement (docs/PROBLEM.md) is deliberately underspecified. These ar
 |---|---|---|
 | P1 | Workload means open claims per officer and per status, plus unassigned queue size, per market. | Confirmed |
 | P2 | Performance means claims closed per officer over a period, average time from submission to decision, and the approval/rejection ratio. | Confirmed |
-| P3 | Figures are calculated from current data on request. No historical warehouse or trend charts. | Confirmed |
+| P3 | Dashboards read from Insights projection tables that Kafka claim events keep up to date, so they can lag a few seconds behind. Calculating from current data on request is the fallback. No historical warehouse or trend charts. | Changed |
 
 ## Liability exposure
 
@@ -74,7 +74,7 @@ If there is no reply, I will build on the assumptions below.
 
 - **R3, manager role:** a manager is a staff role with dashboards and reassignment, not a separate actor.
 - **E1, liability exposure:** exposure is the sum of reserves on open claims.
-- **Kafka expectation:** it's unclear whether a real event-driven integration is expected or only a sound placement of events. There's no working assumption yet. The REST/Kafka split is a design decision still to be made.
+- **Kafka expectation:** it's unclear whether a real event-driven integration is expected or only a sound placement of events. Working assumption: Kafka claim events feed the Insights read model, and are also available to consumers we don't build (see ARCHITECTURE.md).
 
 ## Questions for the hiring panel
 

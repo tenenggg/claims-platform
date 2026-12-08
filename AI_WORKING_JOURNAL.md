@@ -132,3 +132,29 @@ An insurer handling motor and property claims across six markets needs a platfor
 
 **What I overrode and why:**
 - Narrowed M3, C3, C4 and L4 to protect the 5-hour cap: one market per officer (no link table), one line-specific field per claim type, no policy table, and no notification entity. Each cut removes a table or feature that would take time from domain logic and tests.
+
+### 2026-12-08 — Architecture decisions
+
+**Date:** 2026-12-08
+**Task:** Choose the architecture for a 5-hour build on C#/.NET, Angular, REST and Kafka, and record it in docs/ARCHITECTURE.md.
+
+**My prompt:**
+> Propose the architecture for a 5-hour build using C#/.NET + Angular + REST + Kafka. For each decision give 2 options, pros/cons, and your recommendation in plain language I can defend in an interview. Don't make the choice for me. Cover service boundaries, database, core entities, the claim state machine, sync REST vs async Kafka (direct publish vs transactional outbox), concurrency and duplicate submissions, auth and roles, libraries, local dev, and what to cut.
+
+**What AI proposed:**
+- Two options per decision with pros, cons and a recommendation: modular monolith, PostgreSQL, transactional outbox, optimistic concurrency, idempotency key, dev-login JWT, the library list, and Docker Compose for infrastructure only.
+- A conflict: with P3 as written (dashboards calculated on request), nothing in the app would consume Kafka. Proposed an Insights module fed by Kafka events in the same process, with a SQL fallback at the 3-hour checkpoint.
+- Three open questions: manager market scope, rejecting while info is requested, and which claims a manager can reassign.
+- A slice plan of about 4h20m for the backend.
+
+**What I accepted:**
+- Modular monolith with Kafka-fed Insights (changes P3), PostgreSQL, transactional outbox, dev-login JWT.
+- The recommendations on concurrency, duplicate submissions, libraries and local dev.
+- Managers see all six markets; officers can reject while info is requested (changes L1); managers reassign only claims under review or waiting for info.
+- Kafka-fed Insights projections for the dashboards (the P3 change), which the AI proposed after pointing out that my confirmed P3 left Kafka with no consumer.
+
+**What I challenged:**
+- Nothing in this step. My main push, one app with internal modules instead of separate services, was settled earlier in the planning chat and is logged in Entry 0.
+
+**What I overrode and why:**
+- Nothing.

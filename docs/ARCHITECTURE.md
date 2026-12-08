@@ -1,0 +1,179 @@
+# Architecture
+
+How claims-platform is built and why. It builds on [ASSUMPTIONS.md](ASSUMPTIONS.md) and is sized for a 5-hour build, backend first.
+
+## Overview
+
+```
+Angular app ──REST──▶ ASP.NET Core API (modular monolith)
+                       ├─ Identity module   dev-login JWT, seeded users
+                       ├─ Claims module     commands, state machine, outbox ──▶ PostgreSQL (schema: claims)
+                       │                                         │
+                       │                       outbox publisher  ▼
+                       │                                   Kafka topic: claims.events
+                       │                                         │
+                       └─ Insights module   ◀── consumer ────────┘  projections ──▶ PostgreSQL (schema: insights)
+```
+
+- One deployable API, split into modules. The only link from Claims to Insights is Kafka events.
+- One PostgreSQL database, with a schema per module.
+- The Angular app talks to the API over REST only.
+
+## Decisions
+
+| # | Decision | Chosen | Alternative considered | Why |
+|---|---|---|---|---|
+| 1 | Service boundaries | Modular monolith with an event-fed Insights module | Separate claims-service and insights-service | One developer and a 5-hour cap: one process to run, debug and test. Insights only receives events, so Kafka is the seam where a split would happen. Extracting Insights later is a deployment change, not a redesign. |
+| 2 | Database | PostgreSQL | MySQL 8; MongoDB | Claims data is relational and transactional. A claim change, its history, its reserve change and its outbox event commit together. Postgres provides foreign keys, check constraints, partial unique indexes and a row version (`xmin`) for optimistic locking. A document store fits single-claim reads, not the cross-claim reporting managers need. |
+| 3 | Sync vs async | REST for commands and queries; Kafka for domain events | Commands over Kafka | A user waiting for an answer needs request/response. Events record facts that already happened, for consumers the claims module shouldn't need to know about. |
+| 4 | Event publishing | Transactional outbox + background publisher; idempotent consumer | Direct publish after commit | Direct publish writes to two systems with no shared transaction, so an event can be lost or sent for a change that rolled back. The outbox writes the event in the same transaction. Delivery is at-least-once, so consumers ignore events they've already processed. |
+| 5 | Concurrent officers | Optimistic concurrency (EF Core token on `xmin`) + state machine check | Pessimistic lock / conditional UPDATE | Conflicts are rare, so no locks are held. The second writer gets a clear 409. It covers every command without hand-written SQL. |
+| 6 | Duplicate submission | `Idempotency-Key` header + unique index on (claimant, key) | Content-based dedupe | Exact and safe under retries. A repeat returns the original claim. Content matching can block a genuine second claim or miss a duplicate with a typo. |
+| 7 | Auth | Dev-login endpoint issuing a signed JWT | Fake user-id header | Uses the standard ASP.NET Core auth pipeline and policies. A real identity provider replaces the dev-login endpoint through configuration. |
+| 8 | Local dev | Docker Compose for PostgreSQL and Kafka; API and web app run directly | Everything in Compose | Fast inner loop with a debugger. Matches the "docker compose plus simple run commands" requirement. |
+
+**Fallback:** if the outbox and Kafka publisher aren't done by the 3-hour mark, dashboards query the claims tables directly and the Insights consumer is cut.
+
+## Entities
+
+| Entity | Fields | Notes |
+|---|---|---|
+| Market | Id, Code, Name, Currency, TimeZone | Six seeded rows with generic names |
+| User | Id, DisplayName, Email, Role (Claimant / Officer / Manager), MarketId | MarketId is required for officers, null for claimants and managers (managers see all markets) |
+| Claim | Id, Reference, ClaimantId, MarketId, Line (Motor / Property), IncidentType, IncidentDate, Description, Location, AmountClaimed, Currency, PolicyNumber, VehicleRegistration?, PropertyAddress?, Status, AssignedOfficerId?, CurrentReserve, ApprovedAmount?, RejectionReasonCode?, RejectionNote?, SubmittedAt, DecidedAt?, SettledAt?, IdempotencyKey, row version (`xmin`) | Currency is copied from the market at submission |
+| ClaimStatusHistory | Id, ClaimId, FromStatus, ToStatus, ActorUserId, ActorRole, Note, OccurredAt | Carries info request text and claimant replies. Reassignments are logged here without a status change |
+| ReserveChange | Id, ClaimId, OldAmount, NewAmount, Reason, ActorUserId, OccurredAt | Records every reserve change |
+| OutboxMessage | Id (= event id), Type, Key (claim id), Payload (jsonb), OccurredAt, PublishedAt?, Attempts | Written in the same transaction as the claim change |
+| OfficerWorkload *(insights)* | OfficerId, MarketId, counts by status, closed count, total decision time | Updated from events |
+| MarketExposure *(insights)* | MarketId, Line, Status, Currency, ReserveTotal, ClaimCount | Updated from events |
+| ProcessedEvent *(insights)* | EventId, ProcessedAt | Makes the consumer idempotent |
+
+Relationships: Market 1–* Claim · Market 1–* User (officers) · Claimant 1–* Claim · Officer 0..1–* assigned Claim · Claim 1–* ClaimStatusHistory · Claim 1–* ReserveChange.
+
+## Claim lifecycle
+
+```
+Submitted ──pick up / assign──▶ UnderReview ◀──provide info── InfoRequested
+                                  │  │  └──────request info──────▶  │
+                          approve │  └──reject──▶ Rejected ◀──reject─┘
+                                  ▼               (final)
+                               Approved ──mark paid──▶ Settled (final)
+```
+
+| From | To | Action | Who | Rules |
+|---|---|---|---|---|
+| (none) | Submitted | Submit | Claimant | Validated; reserve = amount claimed; idempotency key required |
+| Submitted | UnderReview | Pick up | Officer in the claim's market | Sets the assigned officer |
+| Submitted | UnderReview | Assign | Manager | Sets the assigned officer |
+| UnderReview | InfoRequested | Request info | Assigned officer | Message required |
+| InfoRequested | UnderReview | Provide info | Owning claimant | Reply required |
+| UnderReview | Approved | Approve | Assigned officer | Approved amount ≤ amount claimed; reserve = approved amount |
+| UnderReview, InfoRequested | Rejected | Reject | Assigned officer | Reason code + note; reserve = 0; final |
+| Approved | Settled | Mark paid | Assigned officer | Reserve = 0; final |
+| UnderReview, InfoRequested | (unchanged) | Reassign | Manager | Logged in history |
+| UnderReview, InfoRequested | (unchanged) | Update reserve | Assigned officer | Logged as a ReserveChange |
+
+- **Open claims** (counted in exposure) are Submitted, UnderReview, InfoRequested and Approved. An approved claim that hasn't been paid is still a liability.
+- Transitions are methods on the Claim entity, checked against a transition table. An invalid transition or role returns **409** (or **403**) with a problem-details body.
+- The rules are unit-tested without a database.
+
+## REST and Kafka
+
+**REST** carries every command and query a user waits for:
+- Submitting and reading claims.
+- The officer queue.
+- Pick up, assign and reassign.
+- Requesting and providing info.
+- Reserve updates.
+- Approve, reject and settle.
+- Dashboard reads.
+
+The Angular app polls dashboards every 10–15 seconds.
+
+**Kafka** carries domain events on topic `claims.events`, keyed by claim id so events for one claim stay in order:
+
+| Event | Raised when |
+|---|---|
+| ClaimSubmitted | A claimant submits a claim |
+| ClaimAssigned | An officer picks up a claim, or a manager assigns or reassigns it |
+| InfoRequested | An officer asks the claimant for more information |
+| InfoProvided | The claimant replies |
+| ReserveChanged | An officer changes the reserve |
+| ClaimApproved | An officer approves a claim |
+| ClaimRejected | An officer rejects a claim |
+| ClaimSettled | An approved claim is marked paid |
+
+- **Payload:** JSON with `eventId`, `eventType`, `version`, `occurredAt`, `claimId` and event-specific fields.
+- **Consumers:** the Insights module, in the same process. Other consumers, such as notifications, payments or a data warehouse, would subscribe to the same topic. They are not built here.
+
+**Reliable publishing (transactional outbox):**
+1. The command handler changes the claim and inserts an `OutboxMessage` in one database transaction.
+2. A background publisher reads unpublished rows in order, publishes them with the claim id as key, and sets `PublishedAt`.
+3. If Kafka is down, rows wait and are retried. After N failed attempts a row is logged and skipped. There's no dead-letter topic.
+4. The Insights consumer records each `eventId` in `ProcessedEvent` in the same transaction as its projection update. It skips any event it has already processed.
+
+## Concurrency and duplicates
+
+- **Two officers on one claim:** the Claim row carries an EF Core concurrency token mapped to Postgres `xmin`. The second save fails with a concurrency exception, and the API returns 409 ("claim was changed by someone else"). The state machine check also rejects stale actions, such as picking up a claim that's already UnderReview.
+- **Duplicate submission:** the client sends an `Idempotency-Key` (UUID per form). A unique index on (ClaimantId, IdempotencyKey) catches repeats, and the API returns the original claim. The UI also disables Submit while a request is in flight.
+- **Duplicate events:** handled by ProcessedEvent (see above).
+
+## Auth and roles
+
+- Seeded users cover every role.
+- `POST /auth/dev-login { userId }` returns a signed JWT with `sub`, `role` and `marketId`. There are no passwords. This is for local use only.
+- Endpoints use the standard ASP.NET Core `[Authorize]` attribute with role policies. Rules about which data a user may touch live in the application layer and are tested:
+  - **Claimant:** only their own claims.
+  - **Officer:** the queue and claims in their own market; can act only on claims assigned to them.
+  - **Manager:** dashboards across all six markets; can assign and reassign claims in UnderReview or InfoRequested.
+
+## Libraries
+
+| Concern | Choice | Not chosen |
+|---|---|---|
+| Runtime | .NET 10 (LTS) | .NET 11 (STS) |
+| API style | Minimal APIs, grouped per module | Controllers |
+| ORM | EF Core + Npgsql | Dapper |
+| Migrations | EF Core migrations, applied at startup in Development | DbUp / SQL scripts |
+| Validation | FluentValidation | DataAnnotations |
+| API docs | Microsoft.AspNetCore.OpenApi + Scalar UI | Swashbuckle |
+| API contract | Endpoints, DTOs and error codes written in `docs/API.md` before each slice; the generated OpenAPI is published | Hand-written `openapi.yaml` first |
+| Logging | Built-in `ILogger`, JSON console output, correlation id | Serilog |
+| Unit tests | xUnit + Shouldly | NUnit, FluentAssertions (v8 is commercially licensed) |
+| Integration tests | WebApplicationFactory + Testcontainers (PostgreSQL, Kafka) | EF InMemory / SQLite (can't test `xmin`, partial indexes or transactions) |
+| Kafka client | Confluent.Kafka | MassTransit |
+| Avoided | MediatR, AutoMapper | Commercial licences; not needed at this size |
+
+## Local development
+
+- `docker compose up -d` starts PostgreSQL 17 and Kafka (`apache/kafka`, KRaft mode, single broker, no ZooKeeper).
+- The API runs with `dotnet run`. In Development it applies migrations, creates the Kafka topic and seeds markets and users.
+- The Angular app (if built) runs with `npm start`.
+- Exact commands live in the README.
+
+## Out of scope
+
+The items in [ASSUMPTIONS.md](ASSUMPTIONS.md#out-of-scope-for-a-5-hour-build), and also:
+- A second service or API gateway.
+- SignalR or WebSocket push (polling is used instead).
+- ETag/If-Match for stale screens.
+- A schema registry (versioned JSON is used instead).
+- A dead-letter topic.
+- Refresh tokens.
+- Containerising the API.
+- Any frontend beyond the core claimant and officer screens.
+
+## Build plan
+
+| Slice | Scope | Time |
+|---|---|---|
+| 0 | Solution skeleton, Compose, health endpoint, Testcontainers test harness | 30m |
+| 1 | Dev-login auth, seed data, claimant submits and reads a claim (idempotency) | 45m |
+| 2 | Officer queue, pick up, state machine, optimistic concurrency | 45m |
+| 3 | Request/provide info, reserve changes, approve/reject/settle, reassign | 45m |
+| 4 | Outbox and Kafka publisher | 35m |
+| 5 | Insights consumer and dashboards (workload, performance, exposure) | 40m |
+| 6 | README, docs, final branding and path scan | 20m |
+| 7 | Angular, if time permits | remainder |
+
+The backend totals about 4h20m. **Checkpoint at the 3-hour mark:** if slice 4 isn't done, use the SQL fallback for dashboards.
