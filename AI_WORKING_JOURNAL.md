@@ -536,3 +536,26 @@ An insurer handling motor and property claims across six markets needs a platfor
 
 **What I overrode and why:**
 - Nothing.
+
+### 2026-12-08 — README completion, final checks and panel preparation
+
+**Date:** 2026-12-08
+**Task:** Make sure the README covers everything a reviewer needs, re-check branding and the fresh clone, and prepare answers to likely panel questions.
+
+**My prompt:**
+> If already done, it's okay; if not, do it: (1) README with what it is, a Mermaid architecture diagram, how to run locally, how to run the tests, the end-to-end demo script, what's built, what's deliberately left out and what I'd do with more time, with no "production-grade" claims; (2) check for client branding or proprietary wording; (3) check a fresh clone starts with the README commands; (4) 15 likely panel questions about my decisions, answered as I'd have to answer them.
+
+**What AI proposed:**
+- Status check first: the README already had the run, test and demo sections. Missing were a Mermaid diagram (it was ASCII), "What's built", a "Deliberately left out" summary and "With more time". The branding scan and fresh clone had already passed at the latest commit.
+- README: replaced the ASCII diagram with Mermaid and added the three sections. Renamed the curl walkthrough to "End-to-end demo with curl". No "production-grade" wording anywhere.
+- Re-ran the README demo against the live stack after the edit (Submitted to Settled), and re-scanned for branding and absolute paths (clean). The Mermaid diagram wasn't rendered locally; it uses only standard syntax and should be checked once on GitHub.
+- 15 panel questions with answers, given in chat and not added to the repo. It pointed out that the "why 2 services" question doesn't match what was built: one API with modules (decision 1), with Insights fed only by Kafka so it could be split later.
+
+**What I accepted:**
+- The README changes and the checks, as listed above.
+
+**What I challenged:**
+- Nothing.
+
+**What I overrode and why:**
+- Nothing.

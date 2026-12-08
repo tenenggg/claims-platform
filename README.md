@@ -39,15 +39,37 @@ In Development the API applies migrations and seeds six generic markets and dev 
 
 ## How it fits together
 
-```
-REST ──▶ API ──▶ Claims module ──▶ PostgreSQL (claim + history + outbox row, one transaction)
-                                        │
-                     outbox publisher ──┘──▶ Kafka topic claims.events (keyed by claim id)
-                                                   │
-                     Insights consumer ◀───────────┘──▶ insights tables ──▶ dashboard endpoints
+```mermaid
+flowchart LR
+    web["Angular web app<br/>localhost:4200"] -- "REST /api (dev-server proxy)" --> api
+
+    subgraph api["ASP.NET Core API: one process, three modules"]
+        identity["Identity<br/>dev login, JWT, roles"]
+        claims["Claims<br/>commands, lifecycle, history"]
+        publisher["Outbox publisher<br/>background service"]
+        consumer["Insights consumer<br/>background service"]
+        dashboards["Insights endpoints<br/>workload, performance, exposure"]
+    end
+
+    claims -- "claim + history + outbox row<br/>in one transaction" --> pgclaims[("PostgreSQL<br/>schemas: claims, identity")]
+    publisher -- "reads unpublished rows" --> pgclaims
+    publisher -- "publishes, keyed by claim id" --> kafka[["Kafka topic<br/>claims.events (3 partitions)"]]
+    kafka --> consumer
+    consumer -- "atomic upserts +<br/>processed event ids" --> pginsights[("PostgreSQL<br/>schema: insights")]
+    dashboards --> pginsights
 ```
 
-One API process holds three modules: Claims (commands, lifecycle, history), Identity (dev users and tokens) and Insights (dashboards). Insights learns about claims only through Kafka events, so dashboards can lag the claim endpoints slightly (under a second locally). Details and reasons are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+One API process holds three modules: Claims (commands, lifecycle, history), Identity (dev users and tokens) and Insights (dashboards). Insights learns about claims only through Kafka events, never by reading the claims tables, so it could be split into its own service without changing how it gets its data. The cost is that dashboards can lag the claim endpoints slightly (under a second locally). Details and the reasons for each choice are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+## What's built
+
+- **Claim lifecycle** for motor and property claims in six markets: Submitted → Under review → Info requested ⇄ Under review → Approved → Settled, or Rejected. Every change is recorded in the claim's history; reserve changes are kept separately with the officer and reason.
+- **Roles and access:** claimants see only their own claims (without reserves or internal notes); officers see and work claims in their own market, and only the assigned officer can act on a claim; managers see every market and can assign or reassign. Dev login stands in for real authentication.
+- **Safe writes:** submitting is idempotent (an `Idempotency-Key` header, so a retry never creates a second claim), and every claim change uses optimistic concurrency (PostgreSQL `xmin`), so a stale or racing update gets a 409 instead of overwriting someone else's change.
+- **Events:** each change writes a domain event to an outbox table in the same transaction; a background publisher sends it to Kafka in order per claim and retries while Kafka is down. Events carry a before/after snapshot and no free text.
+- **Dashboards:** an Insights consumer builds workload, exposure (per currency, no FX) and performance (per officer per day, so any date range works) from the events. Officers see their own market; exposure is manager-only.
+- **Web app:** sign-in as a seeded user, the claimant's claims and submit form, the officer's queue, claim actions and market dashboard, and the manager's dashboard, claim search and assignment.
+- **Tests:** 66 unit and 96 integration tests against real PostgreSQL and Kafka containers (including races, authorization, event loss and query counts), and 17 web unit tests.
 
 ## Seeded users and markets
 
@@ -76,7 +98,7 @@ Markets: MKT-A (USD), MKT-B (EUR), MKT-C (GBP), MKT-D (SGD), MKT-E (AUD), MKT-F 
 4. As **Officer B1**, approve and **Mark as paid**. **My market** shows MKT-B's workload and performance.
 5. Sign in as **Manager One**: the **Dashboard** shows exposure per currency, workload and performance across all markets (it refreshes every 15 seconds); **All claims** searches every claim, and a claim's page lets the manager assign or reassign it.
 
-## Walkthrough with curl
+## End-to-end demo with curl
 
 The same flow against the API directly: one claim from submission to payment, then the manager's dashboards. Run it in a POSIX shell (bash, zsh or Git Bash) with the API running.
 
@@ -170,6 +192,28 @@ web/src/app/
   shared/          claim table, formatting and error messages
 docs/              problem statement, assumptions, architecture
 ```
+
+## Deliberately left out
+
+Left out to fit a 5-hour build; each is a known gap, not an oversight. The full list is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#deliberately-not-building).
+
+- **Product:** payments, attachments, notifications, policy and coverage checks, fraud checks, actuarial reserving, FX conversion, rules that vary by market, data retention and GDPR erasure.
+- **Platform:** real authentication (SSO or an identity provider), a second service or API gateway, push updates (dashboards poll), a schema registry, a dead-letter topic, high availability, containerising the API, CI/CD and any deployment.
+- **Operations:** running more than one API instance (the outbox publisher assumes one), and a tool to rebuild the dashboards from the event history if they ever drift.
+- **Frontend:** browser end-to-end tests in CI, an accessibility review, and serving a built app from the API.
+
+## With more time
+
+In rough order of value:
+
+1. **Real authentication:** an identity provider (OpenID Connect) instead of dev login, with roles and markets coming from the token.
+2. **Several API instances:** claim outbox rows with `FOR UPDATE SKIP LOCKED` (or partition the publisher), so the publisher can run on more than one instance. The dashboard consumer already copes with concurrent events.
+3. **Failure handling for events:** a dead-letter topic for events that can never be published or applied, alerts on outbox age and consumer lag, and a replay tool that rebuilds the insights tables from the topic.
+4. **Observability:** a correlation id through logs, OpenTelemetry traces across API → outbox → Kafka → consumer, and metrics for queue size, lag and error rates.
+5. **Attachments and notifications:** document upload (photos, invoices) with virus scanning, and emails when information is requested or a claim is decided.
+6. **Contract and schema safety:** a schema registry or contract tests for the event payload, and generated API clients for the web app.
+7. **CI:** run the backend, web and browser tests on every push, plus the branding and path scan.
+8. **Market rules:** per-market deadlines, currencies with FX for group-level exposure, and localisation.
 
 ## Local ports and credentials
 
