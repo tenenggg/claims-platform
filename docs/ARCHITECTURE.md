@@ -127,6 +127,92 @@ The Angular app polls dashboards every 10–15 seconds.
   - **Officer:** the queue and claims in their own market; can act only on claims assigned to them.
   - **Manager:** dashboards across all six markets; can assign and reassign claims in UnderReview or InfoRequested.
 
+## API contract
+
+All endpoints are under `/api` and use JSON. Every endpoint except `health`, `dev-users` and `dev-login` needs a bearer token.
+
+### Conventions
+
+- **Errors** use problem details (RFC 9457): `{ type, title, status, detail, traceId }`. A 400 adds `errors: { field: [messages] }`. A 409 adds `code`: `invalid_transition` or `concurrency_conflict`.
+- **401** (no or invalid token) can come from any authenticated endpoint, so the tables below don't repeat it.
+- **403 vs 404:** a caller with the wrong role gets **403**. A claim the caller isn't allowed to see returns **404**, as if it didn't exist, so claim ids can't be probed. A staff member who can see a claim but isn't allowed to act on it (for example, an officer who isn't the assigned one) gets **403**.
+- **409** means one of two things:
+  - `invalid_transition`: the action isn't allowed from the claim's current status.
+  - `concurrency_conflict`: someone else changed the claim between read and write (`xmin`).
+- **Formats:**
+  - Enums are strings (`"Motor"`, `"UnderReview"`).
+  - Money is a decimal number with 2 places, plus the claim's `currency`.
+  - Timestamps are ISO 8601 UTC. `incidentDate` is a date.
+- **Action responses:** every action endpoint (pick up, approve and so on) returns **200** with the updated claim, in the shape the caller's role sees.
+
+### Shapes
+
+| Shape | Fields |
+|---|---|
+| `UserSummary` | `id, displayName, role, marketCode?` |
+| `ReferenceData` | `markets[{code, name, currency}], lines[], incidentTypes{Motor[], Property[]}, rejectionReasons[{code, label}]` |
+| `SubmitClaimRequest` | `marketCode, line, incidentType, incidentDate, description, location, amountClaimed, policyNumber, vehicleRegistration?, propertyAddress?` |
+| `ClaimSummary` | `id, reference, status, line, incidentType, marketCode, amountClaimed, currency, submittedAt` (+ `assignedOfficer: UserSummary?` for staff) |
+| `ClaimantClaimView` | `ClaimSummary` fields + `incidentDate, description, location, policyNumber, vehicleRegistration?, propertyAddress?, approvedAmount?, rejection{reasonCode, label}?, decidedAt?, settledAt?, history[HistoryEntry]` |
+| `StaffClaimView` | `ClaimantClaimView` fields + `claimant: UserSummary, currentReserve, rejection.note?, reserveChanges[{oldAmount, newAmount, reason, actor, occurredAt}]` |
+| `HistoryEntry` | `fromStatus?, toStatus, action, actor{displayName, role}, note?, occurredAt` |
+| `Page<T>` | `items[T], page, pageSize, total` |
+
+Claimants don't see reserves, reserve changes, internal rejection notes or reassignments. Their `history` shows status changes, info requests, their replies and decisions.
+
+**Validation for `SubmitClaimRequest`:**
+- `marketCode` must be a known market.
+- `incidentType` must belong to `line`.
+- `incidentDate` must not be in the future.
+- `description` and `location` are required (description up to 2000 characters).
+- `amountClaimed` must be > 0.
+- `policyNumber` must not be empty (C4).
+- `vehicleRegistration` is required for Motor; `propertyAddress` is required for Property (C3).
+
+### Public and shared
+
+| Method | Path | Who | Request | Success | Errors |
+|---|---|---|---|---|---|
+| GET | `/api/health` | Anyone | — | 200 `{status}` | — |
+| GET | `/api/auth/dev-users` | Anyone (Development only) | — | 200 `UserSummary[]` | — |
+| POST | `/api/auth/dev-login` | Anyone (Development only) | `{userId}` | 200 `{token, user: UserSummary}` | 400, 404 (unknown user) |
+| GET | `/api/reference-data` | Any role | — | 200 `ReferenceData` | — |
+| GET | `/api/claims/{id}` | Claimant (own), officer (own market), manager (any) | — | 200 `ClaimantClaimView` or `StaffClaimView` | 404 |
+
+### Claimant
+
+| Method | Path | Who | Request | Success | Errors |
+|---|---|---|---|---|---|
+| POST | `/api/claims` | Claimant | Header `Idempotency-Key` (UUID) + `SubmitClaimRequest` | 201 `ClaimantClaimView` + `Location`; 200 with the original claim on a repeat key | 400 (validation, missing key), 403 |
+| GET | `/api/claims/mine` | Claimant | — | 200 `ClaimSummary[]`, newest first | 403 |
+| POST | `/api/claims/{id}/info-responses` | Claimant who owns the claim | `{message}` (required, up to 2000 characters) | 200 `ClaimantClaimView` (status → UnderReview) | 400, 403, 404, 409 (not InfoRequested; conflict) |
+
+### Officer
+
+| Method | Path | Who | Request | Success | Errors |
+|---|---|---|---|---|---|
+| GET | `/api/claims/queue` | Officer | — | 200 `ClaimSummary[]`: Submitted, unassigned, own market, oldest first | 403 |
+| GET | `/api/claims/assigned` | Officer | — | 200 `ClaimSummary[]`: open claims assigned to the caller | 403 |
+| POST | `/api/claims/{id}/pick-up` | Officer in the claim's market | — | 200 `StaffClaimView` (status → UnderReview, assigned to caller) | 403, 404, 409 (not Submitted / already taken; conflict) |
+| POST | `/api/claims/{id}/info-requests` | Assigned officer | `{message}` (required, up to 2000 characters) | 200 `StaffClaimView` (status → InfoRequested) | 400, 403, 404, 409 (not UnderReview; conflict) |
+| POST | `/api/claims/{id}/reserve` | Assigned officer | `{amount, reason}` (amount ≥ 0, reason required) | 200 `StaffClaimView` | 400, 403, 404, 409 (not UnderReview or InfoRequested; conflict) |
+| POST | `/api/claims/{id}/approve` | Assigned officer | `{approvedAmount, note?}` (> 0 and ≤ amountClaimed) | 200 `StaffClaimView` (status → Approved, reserve = approvedAmount) | 400, 403, 404, 409 (not UnderReview; conflict) |
+| POST | `/api/claims/{id}/reject` | Assigned officer | `{reasonCode, note}` (known reason; note required) | 200 `StaffClaimView` (status → Rejected, reserve = 0) | 400, 403, 404, 409 (not UnderReview or InfoRequested; conflict) |
+| POST | `/api/claims/{id}/settle` | Assigned officer | — | 200 `StaffClaimView` (status → Settled, reserve = 0) | 403, 404, 409 (not Approved; conflict) |
+
+### Manager
+
+| Method | Path | Who | Request | Success | Errors |
+|---|---|---|---|---|---|
+| GET | `/api/claims` | Manager | Query: `market?, status?, line?, assignedOfficerId?, page=1, pageSize=20 (max 100)` | 200 `Page<ClaimSummary>`, newest first | 400 (bad filter), 403 |
+| GET | `/api/officers` | Manager | Query: `market?` | 200 `UserSummary[]` | 400, 403 |
+| POST | `/api/claims/{id}/assign` | Manager | `{officerId}` (an officer in the claim's market) | 200 `StaffClaimView`. Submitted → UnderReview; in UnderReview or InfoRequested the officer changes and the status stays the same | 400 (unknown officer or wrong market), 403, 404, 409 (Approved, Rejected or Settled; conflict) |
+| GET | `/api/insights/workload` | Manager | Query: `market?` | 200 `[{marketCode, unassignedCount, officers[{officer: UserSummary, openByStatus{status: count}}]}]` | 400, 403 |
+| GET | `/api/insights/performance` | Manager | Query: `market?, from?, to?` (default: last 30 days) | 200 `[{officer: UserSummary, marketCode, closedCount, approvedCount, rejectedCount, avgDaysToDecision}]` | 400 (from after to), 403 |
+| GET | `/api/insights/exposure` | Manager | Query: `market?, line?` | 200 `[{marketCode, currency, line, status, claimCount, reserveTotal}]` + `totalsByCurrency[{currency, reserveTotal}]` | 400, 403 |
+
+Insights data comes from the Kafka-fed projections, so it can lag a few seconds behind the claim endpoints. There's no FX conversion, so totals are grouped by currency (M2).
+
 ## Libraries
 
 | Concern | Choice | Not chosen |
