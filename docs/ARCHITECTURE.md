@@ -312,15 +312,15 @@ These are left out on purpose to fit the 5-hour cap. Each is a known gap, not an
 
 ## Build plan
 
-| Slice | Scope | Time |
-|---|---|---|
-| 0 | Solution skeleton, Compose, health endpoint, Testcontainers test harness | 30m |
-| 1 | Dev-login auth, seed data, claimant submits and reads a claim (idempotency) | 45m |
-| 2 | Officer queue, pick up, state machine, optimistic concurrency | 45m |
-| 3 | Request/provide info, reserve changes, approve/reject/settle, reassign | 45m |
-| 4 | Outbox and Kafka publisher | 35m |
-| 5 | Insights consumer and dashboards (workload, performance, exposure) | 40m |
-| 6 | README, docs, final branding and path scan | 20m |
-| 7 | Angular, if time permits | remainder |
+| Slice | Scope | Time | Status |
+|---|---|---|---|
+| 0 | Solution skeleton, Compose, health endpoint, Testcontainers test harness | 30m | Done |
+| 1 | Dev-login auth, seed data, claimant submits and reads a claim (idempotency) | 45m | Done |
+| 2 | Officer queue, pick up, state machine, optimistic concurrency | 45m | Done |
+| 3 | Request/provide info, reserve changes, approve/reject/settle, reassign | 45m | Done (also manager search and officer list) |
+| 4 | Outbox and Kafka publisher | 35m | Done |
+| 5 | Insights consumer and dashboards (workload, performance, exposure) | 40m | Done; SQL fallback not needed |
+| 6 | README, docs, final branding and path scan | 20m | Done |
+| 7 | Angular, if time permits | remainder | Not started |
 
 The backend totals about 4h20m. **Checkpoint at the 3-hour mark:** if slice 4 isn't done, use the SQL fallback for dashboards.

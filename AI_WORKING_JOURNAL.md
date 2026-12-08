@@ -435,3 +435,34 @@ An insurer handling motor and property claims across six markets needs a platfor
 
 **What I overrode and why:**
 - Nothing.
+
+### 2026-12-08 — Slice 6: README, docs and pre-submission checks
+
+**Date:** 2026-12-08
+**Task:** Make the repo ready for a reviewer: a README that takes them from clone to a full claim lifecycle, docs that match the code, and the pre-submission checklist from CLAUDE.md.
+
+**My prompt:**
+> Approved the slice 6 plan.
+
+**What AI proposed:**
+- Plan:
+  - README: seeded users and markets, a full curl walkthrough (submit, pick up, request and provide info, reserve, approve, settle, then the dashboards), a short diagram of the event flow, the project layout, test notes and troubleshooting.
+  - Check the API contract in ARCHITECTURE.md against the routes in the code, and add a status column to the build plan.
+  - Run the checklist: scan tracked files and the full git history for the client name, branding and absolute paths; then clone the repo fresh and use only the README commands.
+- Results:
+  - All 22 routes in the code match the API contract.
+  - The scans found nothing in files, commit contents, commit messages, author fields or file names. The deleted brief in history is the redacted version.
+  - The fresh clone started on an empty database, the walkthrough ran a claim from Submitted to Settled, and all tests passed from the clone.
+- Bugs found by the fresh-clone check and fixed:
+  - The walkthrough's idempotency key used tools that Git Bash on Windows doesn't have, so the submit was rejected. It now falls back to `/dev/urandom`.
+  - The walkthrough read the dashboards before the events arrived. It now waits 2 seconds first.
+- Noted: the compose file pins the project name, so a second copy of the repo on one machine shares the database volume. The fresh-clone check used its own project name to get an empty database.
+
+**What I accepted:**
+- The plan, the README and doc changes and the two fixes, as listed above.
+
+**What I challenged:**
+- Nothing.
+
+**What I overrode and why:**
+- Nothing.

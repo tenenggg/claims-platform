@@ -28,5 +28,5 @@ Working rules for AI assistance on this project. They override default behaviour
 - Any idea taken from a public reference repo must be flagged in the relevant journal entry. No code is copied from it.
 
 ## Pre-submission checklist
-- [ ] Scan the whole repo and the full git history for the client name, branding and absolute local paths.
-- [ ] Confirm a fresh clone starts using only the README commands.
+- [x] Scan the whole repo and the full git history for the client name, branding and absolute local paths.
+- [x] Confirm a fresh clone starts using only the README commands.
