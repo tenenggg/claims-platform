@@ -33,3 +33,30 @@ An insurer handling motor and property claims across six markets needs a platfor
 ---
 
 ## Entries
+
+### 2026-12-08 — Project setup: working rules, journal and problem statement
+
+**Date:** 2026-12-08
+**Task:** Set up the AI working rules and this journal, and replace the redacted brief with a neutral problem statement.
+
+**My prompt:**
+> Read docs/PROBLEM.md. Don't write code yet. Create CLAUDE.md (5-hour cap with backend first, no client name or branding anywhere, no public hosting and local docker compose run, small vertical slices with plan-then-approve, tests and my OK before each commit, 2 options before big decisions, challenge my ideas) and AI_WORKING_JOURNAL.md with a neutral one-paragraph summary and an entry template. Then commit both.
+>
+> Follow-up: commit the deletion of docs/BRIEF.md and the new docs/PROBLEM.md as one commit, show what's staged first, confirm no client name appears in docs/PROBLEM.md, and stage nothing else.
+
+**What AI proposed:**
+- CLAUDE.md with the requested rules, plus two additions: a rule against committing absolute local paths, and a rule to log decisions in this journal.
+- This journal with a neutral task summary and the entry template.
+- Committing only the two requested files first, and offering the BRIEF.md to PROBLEM.md swap as a separate commit.
+- Before that commit: staging only the two doc paths, showing `git status`, and searching docs/PROBLEM.md for the client name (no match).
+
+**What I accepted:**
+- Your CLAUDE.md rules, including the extra rule against committing absolute local paths. I hadn't thought of it, and it stops the client name leaking through the parent folder name.
+- The rule to log decisions in this journal.
+- Committing the two requested files separately from the BRIEF.md to PROBLEM.md swap, so each commit is one logical change.
+
+**What I challenged:**
+- Nothing in this step.
+
+**What I overrode and why:**
+- Replaced the redacted docs/BRIEF.md with a neutral docs/PROBLEM.md paraphrase. Even a redacted copy of the original brief is still the client's material, so the repo only keeps my own neutral summary.
