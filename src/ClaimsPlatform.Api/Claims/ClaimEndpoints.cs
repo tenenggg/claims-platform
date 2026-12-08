@@ -5,6 +5,7 @@ using Npgsql;
 
 namespace ClaimsPlatform.Api.Claims;
 
+// Submitting and reading claims. Lifecycle actions are in ClaimActionEndpoints, manager endpoints in ManagerEndpoints.
 public static class ClaimEndpoints
 {
     public const string IdempotencyKeyHeader = "Idempotency-Key";
@@ -16,13 +17,26 @@ public static class ClaimEndpoints
         group.MapPost("/", SubmitAsync).RequireAuthorization(Policies.Claimant);
         group.MapGet("/mine", MineAsync).RequireAuthorization(Policies.Claimant);
         group.MapGet("/{id:guid}", GetAsync);
-
         group.MapGet("/queue", QueueAsync).RequireAuthorization(Policies.Officer);
         group.MapGet("/assigned", AssignedAsync).RequireAuthorization(Policies.Officer);
-        group.MapPost("/{id:guid}/pick-up", PickUpAsync).RequireAuthorization(Policies.Officer);
 
         return app;
     }
+
+    // Who may see a claim. Anything else is answered with 404, so ids can't be probed.
+    public static bool CanSee(CurrentUser caller, Claim claim) => caller.Role switch
+    {
+        Role.Claimant => claim.ClaimantId == caller.Id,
+        Role.Officer => claim.MarketId == caller.MarketId,
+        Role.Manager => true,
+        _ => false,
+    };
+
+    public static IResult ViewFor(CurrentUser caller, Claim claim) =>
+        caller.Role == Role.Claimant ? Results.Ok(ClaimViews.ForClaimant(claim)) : Results.Ok(ClaimViews.ForStaff(claim));
+
+    public static Task<Claim?> LoadAsync(AppDbContext db, Guid id, CancellationToken ct) =>
+        Loaded(db).SingleOrDefaultAsync(c => c.Id == id, ct);
 
     private static async Task<IResult> SubmitAsync(
         SubmitClaimRequest request,
@@ -94,23 +108,7 @@ public static class ClaimEndpoints
     {
         var caller = CurrentUser.From(context.User);
         var claim = await LoadAsync(db, id, ct);
-
-        // A claim the caller may not see is reported as missing, so ids can't be probed.
-        var visible = claim is not null && caller.Role switch
-        {
-            Role.Claimant => claim.ClaimantId == caller.Id,
-            Role.Officer => claim.MarketId == caller.MarketId,
-            Role.Manager => true,
-            _ => false,
-        };
-        if (!visible)
-        {
-            return ApiResults.NotFound("Claim not found.");
-        }
-
-        return caller.Role == Role.Claimant
-            ? Results.Ok(ClaimViews.ForClaimant(claim!))
-            : Results.Ok(ClaimViews.ForStaff(claim!));
+        return claim is not null && CanSee(caller, claim) ? ViewFor(caller, claim) : ApiResults.NotFound("Claim not found.");
     }
 
     private static async Task<IResult> QueueAsync(HttpContext context, AppDbContext db, CancellationToken ct)
@@ -133,40 +131,6 @@ public static class ClaimEndpoints
         return Results.Ok(claims.Select(ClaimViews.StaffSummary));
     }
 
-    private static async Task<IResult> PickUpAsync(Guid id, HttpContext context, AppDbContext db, TimeProvider clock, CancellationToken ct)
-    {
-        var caller = CurrentUser.From(context.User);
-        var claim = await db.Claims.SingleOrDefaultAsync(c => c.Id == id, ct);
-        if (claim is null || claim.MarketId != caller.MarketId)
-        {
-            return ApiResults.NotFound("Claim not found.");
-        }
-
-        var officer = await db.Users.SingleAsync(u => u.Id == caller.Id, ct);
-        return await ActAsync(db, claim, () => claim.PickUp(officer, clock.GetUtcNow()), ct);
-    }
-
-    // Applies a lifecycle action and saves it, turning lifecycle and concurrency failures into 409s.
-    private static async Task<IResult> ActAsync(AppDbContext db, Claim claim, Action action, CancellationToken ct)
-    {
-        try
-        {
-            action();
-            await db.SaveChangesAsync(ct);
-        }
-        catch (InvalidTransitionException ex)
-        {
-            return ApiResults.InvalidTransitionResult(ex.Message);
-        }
-        catch (DbUpdateConcurrencyException)
-        {
-            return ApiResults.ConcurrencyConflictResult();
-        }
-
-        db.ChangeTracker.Clear();
-        return Results.Ok(ClaimViews.ForStaff((await LoadAsync(db, claim.Id, ct))!));
-    }
-
     private static IResult RepeatResult(Claim existing, string requestHash) =>
         existing.RequestHash == requestHash
             ? Results.Ok(ClaimViews.ForClaimant(existing))
@@ -176,13 +140,11 @@ public static class ClaimEndpoints
     private static Task<Claim?> FindByIdempotencyKeyAsync(AppDbContext db, Guid claimantId, Guid key, CancellationToken ct) =>
         Loaded(db).SingleOrDefaultAsync(c => c.ClaimantId == claimantId && c.IdempotencyKey == key, ct);
 
-    private static Task<Claim?> LoadAsync(AppDbContext db, Guid id, CancellationToken ct) =>
-        Loaded(db).SingleOrDefaultAsync(c => c.Id == id, ct);
-
     private static IQueryable<Claim> Loaded(AppDbContext db) =>
         db.Claims.AsNoTracking().AsSplitQuery()
             .Include(c => c.Market)
             .Include(c => c.Claimant).ThenInclude(u => u.Market)
             .Include(c => c.AssignedOfficer).ThenInclude(u => u!.Market)
-            .Include(c => c.History).ThenInclude(h => h.Actor);
+            .Include(c => c.History).ThenInclude(h => h.Actor)
+            .Include(c => c.ReserveChanges).ThenInclude(r => r.Actor);
 }

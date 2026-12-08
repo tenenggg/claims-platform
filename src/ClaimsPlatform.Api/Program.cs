@@ -51,6 +51,8 @@ if (app.Environment.IsDevelopment())
 app.MapHealthEndpoints();
 app.MapReferenceDataEndpoints();
 app.MapClaimEndpoints();
+app.MapClaimActionEndpoints();
+app.MapManagerEndpoints();
 
 if (app.Configuration.GetValue<bool>("DevAuth:Enabled"))
 {

@@ -16,6 +16,7 @@ public enum ClaimStatus
 public sealed class Claim
 {
     private readonly List<ClaimStatusHistory> _history = [];
+    private readonly List<ReserveChange> _reserveChanges = [];
 
     private Claim()
     {
@@ -62,6 +63,7 @@ public sealed class Claim
     public uint Version { get; private set; }
 
     public IReadOnlyList<ClaimStatusHistory> History => _history;
+    public IReadOnlyList<ReserveChange> ReserveChanges => _reserveChanges;
 
     public static Claim Submit(
         User claimant,
@@ -109,11 +111,103 @@ public sealed class Claim
         return claim;
     }
 
+    // Each action checks the transition and its rules before changing anything,
+    // so a rejected action leaves the claim as it was.
+
     public void PickUp(User officer, DateTimeOffset now)
     {
-        var from = Status;
-        Status = ClaimLifecycle.Next(from, ClaimAction.PickUp);
+        var to = ClaimLifecycle.Next(Status, ClaimAction.PickUp);
         AssignedOfficerId = officer.Id;
-        _history.Add(new ClaimStatusHistory(Id, HistoryAction.PickedUp, from, Status, officer.Id, officer.Role, note: null, now));
+        MoveTo(to, HistoryAction.PickedUp, officer, note: null, now);
+    }
+
+    public void Assign(User manager, User officer, DateTimeOffset now)
+    {
+        var isFirstAssignment = Status == ClaimStatus.Submitted;
+        var to = ClaimLifecycle.Next(Status, isFirstAssignment ? ClaimAction.Assign : ClaimAction.Reassign);
+        if (officer.Role != Role.Officer || officer.MarketId != MarketId)
+        {
+            throw new ClaimRuleException("officerId", "The officer must be an officer in the claim's market.");
+        }
+        if (officer.Id == AssignedOfficerId)
+        {
+            throw new ClaimRuleException("officerId", "The claim is already assigned to this officer.");
+        }
+
+        var note = isFirstAssignment
+            ? $"Assigned to {officer.DisplayName}"
+            : $"Reassigned from {AssignedOfficer?.DisplayName ?? "unknown"} to {officer.DisplayName}";
+        AssignedOfficerId = officer.Id;
+        AssignedOfficer = officer;
+        MoveTo(to, isFirstAssignment ? HistoryAction.Assigned : HistoryAction.Reassigned, manager, note, now);
+    }
+
+    public void RequestInfo(User officer, string message, DateTimeOffset now) =>
+        MoveTo(ClaimLifecycle.Next(Status, ClaimAction.RequestInfo), HistoryAction.InfoRequested, officer, message, now);
+
+    public void ProvideInfo(User claimant, string message, DateTimeOffset now) =>
+        MoveTo(ClaimLifecycle.Next(Status, ClaimAction.ProvideInfo), HistoryAction.InfoProvided, claimant, message, now);
+
+    public void UpdateReserve(User officer, decimal amount, string reason, DateTimeOffset now)
+    {
+        var to = ClaimLifecycle.Next(Status, ClaimAction.UpdateReserve);
+        if (amount == CurrentReserve)
+        {
+            throw new ClaimRuleException("amount", "The reserve is already this amount.");
+        }
+
+        var old = CurrentReserve;
+        ChangeReserve(amount, reason, officer, now);
+        MoveTo(to, HistoryAction.ReserveChanged, officer, $"{old:0.00} -> {amount:0.00}: {reason}", now);
+    }
+
+    public void Approve(User officer, decimal approvedAmount, string? note, DateTimeOffset now)
+    {
+        var to = ClaimLifecycle.Next(Status, ClaimAction.Approve);
+        if (approvedAmount > AmountClaimed)
+        {
+            throw new ClaimRuleException("approvedAmount", "The approved amount can't be more than the amount claimed.");
+        }
+
+        ApprovedAmount = approvedAmount;
+        DecidedAt = now;
+        ChangeReserve(approvedAmount, "Approved", officer, now);
+        MoveTo(to, HistoryAction.Approved, officer, note, now);
+    }
+
+    public void Reject(User officer, RejectionReason reason, string note, DateTimeOffset now)
+    {
+        var to = ClaimLifecycle.Next(Status, ClaimAction.Reject);
+        RejectionReasonCode = reason;
+        RejectionNote = note;
+        DecidedAt = now;
+        ChangeReserve(0m, "Rejected", officer, now);
+        MoveTo(to, HistoryAction.Rejected, officer, note, now);
+    }
+
+    public void Settle(User officer, DateTimeOffset now)
+    {
+        var to = ClaimLifecycle.Next(Status, ClaimAction.Settle);
+        SettledAt = now;
+        ChangeReserve(0m, "Settled", officer, now);
+        MoveTo(to, HistoryAction.Settled, officer, note: null, now);
+    }
+
+    private void ChangeReserve(decimal amount, string reason, User actor, DateTimeOffset now)
+    {
+        if (amount == CurrentReserve)
+        {
+            return;
+        }
+
+        _reserveChanges.Add(new ReserveChange(Id, CurrentReserve, amount, reason, actor.Id, now));
+        CurrentReserve = amount;
+    }
+
+    private void MoveTo(ClaimStatus to, HistoryAction action, User actor, string? note, DateTimeOffset now)
+    {
+        var from = Status;
+        Status = to;
+        _history.Add(new ClaimStatusHistory(Id, action, from, to, actor.Id, actor.Role, note, now));
     }
 }

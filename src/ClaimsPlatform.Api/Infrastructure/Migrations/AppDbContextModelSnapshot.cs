@@ -27,7 +27,6 @@ namespace ClaimsPlatform.Api.Infrastructure.Migrations
             modelBuilder.Entity("ClaimsPlatform.Api.Claims.Claim", b =>
                 {
                     b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
                     b.Property<decimal>("AmountClaimed")
@@ -146,7 +145,6 @@ namespace ClaimsPlatform.Api.Infrastructure.Migrations
             modelBuilder.Entity("ClaimsPlatform.Api.Claims.ClaimStatusHistory", b =>
                 {
                     b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
                     b.Property<string>("Action")
@@ -187,6 +185,42 @@ namespace ClaimsPlatform.Api.Infrastructure.Migrations
                     b.HasIndex("ClaimId", "OccurredAt");
 
                     b.ToTable("claim_status_history", "claims");
+                });
+
+            modelBuilder.Entity("ClaimsPlatform.Api.Claims.ReserveChange", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ActorUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ClaimId")
+                        .HasColumnType("uuid");
+
+                    b.Property<decimal>("NewAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<DateTimeOffset>("OccurredAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<decimal>("OldAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ActorUserId");
+
+                    b.HasIndex("ClaimId", "OccurredAt");
+
+                    b.ToTable("reserve_changes", "claims");
                 });
 
             modelBuilder.Entity("ClaimsPlatform.Api.Identity.User", b =>
@@ -422,6 +456,23 @@ namespace ClaimsPlatform.Api.Infrastructure.Migrations
                     b.Navigation("Actor");
                 });
 
+            modelBuilder.Entity("ClaimsPlatform.Api.Claims.ReserveChange", b =>
+                {
+                    b.HasOne("ClaimsPlatform.Api.Identity.User", "Actor")
+                        .WithMany()
+                        .HasForeignKey("ActorUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("ClaimsPlatform.Api.Claims.Claim", null)
+                        .WithMany("ReserveChanges")
+                        .HasForeignKey("ClaimId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Actor");
+                });
+
             modelBuilder.Entity("ClaimsPlatform.Api.Identity.User", b =>
                 {
                     b.HasOne("ClaimsPlatform.Api.Reference.Market", "Market")
@@ -434,6 +485,8 @@ namespace ClaimsPlatform.Api.Infrastructure.Migrations
             modelBuilder.Entity("ClaimsPlatform.Api.Claims.Claim", b =>
                 {
                     b.Navigation("History");
+
+                    b.Navigation("ReserveChanges");
                 });
 #pragma warning restore 612, 618
         }

@@ -326,3 +326,40 @@ An insurer handling motor and property claims across six markets needs a platfor
 
 **What I overrode and why:**
 - Nothing.
+
+### 2026-12-08 — Slice 3: info requests, reserve, decisions, assignment and manager search
+
+**Date:** 2026-12-08
+**Task:** The rest of the claim lifecycle (request and provide info, reserve changes, approve, reject, settle, assign and reassign), plus the manager's claim search and officer list.
+
+**My prompt:**
+> Approved the slice 3 plan, including the two manager endpoints that no slice had covered.
+
+**What AI proposed:**
+- Plan:
+  - Seven action endpoints, each a method on the claim that uses the slice 2 transition table.
+  - A `reserve_changes` table.
+  - 404 when the caller can't see the claim, 403 when they can see it but may not act.
+  - Rules:
+    - Approve, reject and settle also record reserve changes.
+    - A same-amount reserve update is a 400.
+    - Assigning to the current officer is a 400.
+    - Reassignment notes name both officers.
+    - Unknown search filters are a 400, and page size is capped at 100.
+  - Added `GET /api/claims` (search) and `GET /api/officers`. They're in the API contract but no slice covered them, and a manager needs the officer list to assign claims.
+- During the build:
+  - Split the claim endpoints into three files.
+  - A fixed order of checks: request shape (400), visibility (404), permission (403), status (409), claim rules (400).
+  - Approving at the current reserve writes no reserve-change row.
+  - The paged response type is named `PagedResult<T>` in code; the JSON shape is unchanged.
+- Bug found and fixed:
+  - The internal rejection note leaked to claimants through the `rejected` history entry. The claimant view now hides that note and keeps the reason code and label.
+
+**What I accepted:**
+- The plan, the build choices and the fix, as listed above.
+
+**What I challenged:**
+- Nothing.
+
+**What I overrode and why:**
+- Nothing.

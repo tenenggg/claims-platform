@@ -57,7 +57,7 @@ public static class ClaimViews
             c.IncidentDate, c.Description, c.Location, c.PolicyNumber, c.VehicleRegistration, c.PropertyAddress, c.ApprovedAmount,
             c.RejectionReasonCode is { } reason ? new ClaimantRejectionView(reason, ClaimTaxonomy.RejectionReasonLabels[reason]) : null,
             c.DecidedAt, c.SettledAt,
-            History(c.History.Where(h => h.IsVisibleToClaimant)));
+            History(c.History.Where(h => h.IsVisibleToClaimant), forClaimant: true));
 
     public static StaffClaimView ForStaff(Claim c) =>
         new(c.Id, c.Reference, c.Status, c.Line, c.IncidentType, c.Market.Code, c.AmountClaimed, c.Currency, c.SubmittedAt,
@@ -65,13 +65,17 @@ public static class ClaimViews
             c.IncidentDate, c.Description, c.Location, c.PolicyNumber, c.VehicleRegistration, c.PropertyAddress, c.ApprovedAmount,
             c.RejectionReasonCode is { } reason ? new StaffRejectionView(reason, ClaimTaxonomy.RejectionReasonLabels[reason], c.RejectionNote) : null,
             c.DecidedAt, c.SettledAt,
-            History(c.History),
+            History(c.History, forClaimant: false),
             UserSummary.From(c.Claimant), c.CurrentReserve,
-            // Reserve changes arrive in slice 3.
-            []);
+            c.ReserveChanges.OrderBy(r => r.OccurredAt)
+                .Select(r => new ReserveChangeView(r.OldAmount, r.NewAmount, r.Reason, new ActorView(r.Actor.DisplayName, r.Actor.Role), r.OccurredAt))
+                .ToList());
 
-    private static List<HistoryEntryView> History(IEnumerable<ClaimStatusHistory> entries) =>
+    private static List<HistoryEntryView> History(IEnumerable<ClaimStatusHistory> entries, bool forClaimant) =>
         entries.OrderBy(h => h.OccurredAt)
-            .Select(h => new HistoryEntryView(h.FromStatus, h.ToStatus, h.Action, new ActorView(h.Actor.DisplayName, h.ActorRole), h.Note, h.OccurredAt))
+            .Select(h => new HistoryEntryView(h.FromStatus, h.ToStatus, h.Action, new ActorView(h.Actor.DisplayName, h.ActorRole),
+                // The rejection note is internal; claimants see the reason code and label instead.
+                forClaimant && h.Action == HistoryAction.Rejected ? null : h.Note,
+                h.OccurredAt))
             .ToList();
 }

@@ -39,6 +39,15 @@ public static class TestApi
         return await client.SendAsync(message);
     }
 
+    public static Task<HttpResponseMessage> PostJsonAsync(this HttpClient client, string url, object body) =>
+        client.PostAsync(url, JsonContent.Create(body, options: Json));
+
+    public static async Task<string?> ErrorCodeAsync(this HttpResponseMessage response) =>
+        (await response.Content.ReadFromJsonAsync<Microsoft.AspNetCore.Mvc.ProblemDetails>(Json))!.Extensions["code"]?.ToString();
+
+    public static async Task<IEnumerable<string>> ErrorFieldsAsync(this HttpResponseMessage response) =>
+        (await response.Content.ReadFromJsonAsync<Microsoft.AspNetCore.Mvc.ValidationProblemDetails>(Json))!.Errors.Keys;
+
     public static async Task<T> ReadAsync<T>(this HttpResponseMessage response) =>
         (await response.Content.ReadFromJsonAsync<T>(Json))!;
 }

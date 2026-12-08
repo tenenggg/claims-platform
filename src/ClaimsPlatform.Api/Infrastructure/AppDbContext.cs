@@ -14,6 +14,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     public DbSet<Market> Markets => Set<Market>();
     public DbSet<Claim> Claims => Set<Claim>();
     public DbSet<ClaimStatusHistory> ClaimStatusHistory => Set<ClaimStatusHistory>();
+    public DbSet<ReserveChange> ReserveChanges => Set<ReserveChange>();
 
     protected override void ConfigureConventions(ModelConfigurationBuilder builder)
     {
@@ -64,6 +65,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             e.Property(c => c.RequestHash).HasMaxLength(64);
             e.HasMany(c => c.History).WithOne().HasForeignKey(h => h.ClaimId);
             e.Navigation(c => c.History).UsePropertyAccessMode(PropertyAccessMode.Field);
+            e.HasMany(c => c.ReserveChanges).WithOne().HasForeignKey(r => r.ClaimId);
+            e.Navigation(c => c.ReserveChanges).UsePropertyAccessMode(PropertyAccessMode.Field);
         });
 
         model.Entity<ClaimStatusHistory>(e =>
@@ -73,6 +76,15 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             e.HasOne(h => h.Actor).WithMany().HasForeignKey(h => h.ActorUserId).OnDelete(DeleteBehavior.Restrict);
             e.Ignore(h => h.IsVisibleToClaimant);
             e.HasIndex(h => new { h.ClaimId, h.OccurredAt });
+        });
+
+        model.Entity<ReserveChange>(e =>
+        {
+            e.ToTable("reserve_changes", "claims");
+            e.Property(r => r.Id).ValueGeneratedNever();
+            e.HasOne(r => r.Actor).WithMany().HasForeignKey(r => r.ActorUserId).OnDelete(DeleteBehavior.Restrict);
+            e.Property(r => r.Reason).HasMaxLength(2000);
+            e.HasIndex(r => new { r.ClaimId, r.OccurredAt });
         });
     }
 }

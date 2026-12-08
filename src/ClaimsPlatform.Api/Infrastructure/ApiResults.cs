@@ -19,6 +19,9 @@ public static class ApiResults
             detail: detail,
             extensions: new Dictionary<string, object?> { ["code"] = code });
 
+    public static IResult Forbidden(string detail) =>
+        Results.Problem(statusCode: StatusCodes.Status403Forbidden, title: "Forbidden", detail: detail);
+
     public static IResult NotFound(string detail) =>
         Results.Problem(statusCode: StatusCodes.Status404NotFound, title: "Not Found", detail: detail);
 
