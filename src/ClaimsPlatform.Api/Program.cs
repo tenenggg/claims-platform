@@ -1,4 +1,11 @@
+using System.Text.Json.Serialization;
+using ClaimsPlatform.Api.Claims;
 using ClaimsPlatform.Api.Health;
+using ClaimsPlatform.Api.Identity;
+using ClaimsPlatform.Api.Infrastructure;
+using ClaimsPlatform.Api.Reference;
+using Microsoft.EntityFrameworkCore;
+using Npgsql;
 using Scalar.AspNetCore;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -8,15 +15,28 @@ builder.Logging.AddJsonConsole();
 
 builder.Services.AddProblemDetails();
 builder.Services.AddOpenApi();
+builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
+builder.Services.AddSingleton(TimeProvider.System);
 
 var connectionString = builder.Configuration.GetConnectionString("Claims")
     ?? throw new InvalidOperationException("Connection string 'Claims' is not configured.");
-builder.Services.AddNpgsqlDataSource(connectionString);
+builder.Services.AddSingleton(_ => NpgsqlDataSource.Create(connectionString));
+builder.Services.AddDbContext<AppDbContext>((sp, o) => o.UseNpgsql(sp.GetRequiredService<NpgsqlDataSource>()));
+
+builder.Services.AddClaimsAuth(builder.Configuration);
 
 var app = builder.Build();
 
+if (app.Configuration.GetValue<bool>("Database:MigrateOnStartup"))
+{
+    using var scope = app.Services.CreateScope();
+    scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.Migrate();
+}
+
 app.UseExceptionHandler();
 app.UseStatusCodePages();
+app.UseAuthentication();
+app.UseAuthorization();
 
 if (app.Environment.IsDevelopment())
 {
@@ -25,6 +45,13 @@ if (app.Environment.IsDevelopment())
 }
 
 app.MapHealthEndpoints();
+app.MapReferenceDataEndpoints();
+app.MapClaimEndpoints();
+
+if (app.Configuration.GetValue<bool>("DevAuth:Enabled"))
+{
+    app.MapDevAuthEndpoints();
+}
 
 app.Run();
 

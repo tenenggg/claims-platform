@@ -258,3 +258,41 @@ An insurer handling motor and property claims across six markets needs a platfor
 
 **What I overrode and why:**
 - Nothing.
+
+### 2026-12-08 — Slice 1: dev auth, seed data and claim submission
+
+**Date:** 2026-12-08
+**Task:** Dev-login auth, seed data, and a claimant submitting and reading a claim, with idempotent submission.
+
+**My prompt:**
+> Continue with slice 1. Keep the plan and commit stops. Approved the plan as proposed.
+
+**What AI proposed:**
+- Plan:
+  - Endpoints: dev-users, dev-login, reference-data, submit, mine, and `GET /api/claims/{id}` with separate claimant and staff views.
+  - One EF Core context for Claims and Identity, a database sequence for claim references, and generic seed data with fixed ids.
+  - JWT auth with one policy per role. Dev login is switched on by a config flag.
+  - Rules:
+    - "Not in the future" is judged in the market's time zone.
+    - Money is > 0 with at most 2 decimals.
+    - Idempotency uses a request hash, and a race on the same key is handled like a repeat.
+    - Fixed lists of incident types and rejection reasons.
+  - A unit test project for the validator and the request hash.
+- During the build:
+  - Downgraded Npgsql to 10.0.4 to match the EF Core provider.
+  - Used plain FluentValidation, because the validator is created per request.
+  - Shared one database connection setup between EF Core and the health check.
+  - Used CAD instead of JPY for the sixth market, to fit the 2-decimal money rule.
+  - Had the tests share one migrated API and show only warning logs.
+  - Used time-sortable UUID v7 ids.
+  - Ignored the field that doesn't belong to the claim's line.
+  - Pinned dotnet-ef 10.0.15 in a tool manifest.
+
+**What I accepted:**
+- The plan and all the choices made during the build, as listed above.
+
+**What I challenged:**
+- Nothing.
+
+**What I overrode and why:**
+- Nothing.

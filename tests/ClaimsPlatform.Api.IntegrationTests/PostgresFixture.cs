@@ -2,16 +2,28 @@ using Testcontainers.PostgreSql;
 
 namespace ClaimsPlatform.Api.IntegrationTests;
 
-// Starts one PostgreSQL container for the whole test collection.
+// Starts one PostgreSQL container and one migrated API for the whole test collection.
+// Tests don't reset the database, so each test creates the data it needs and asserts only on that.
 public sealed class PostgresFixture : IAsyncLifetime
 {
     private readonly PostgreSqlContainer _container = new PostgreSqlBuilder("postgres:17").Build();
 
     public string ConnectionString => _container.GetConnectionString();
 
-    public Task InitializeAsync() => _container.StartAsync();
+    public ApiFactory Api { get; private set; } = null!;
 
-    public Task DisposeAsync() => _container.DisposeAsync().AsTask();
+    public async Task InitializeAsync()
+    {
+        await _container.StartAsync();
+        Api = new ApiFactory(ConnectionString);
+        Api.CreateClient().Dispose(); // starts the host, which applies migrations
+    }
+
+    public async Task DisposeAsync()
+    {
+        await Api.DisposeAsync();
+        await _container.DisposeAsync();
+    }
 }
 
 [CollectionDefinition(Name)]

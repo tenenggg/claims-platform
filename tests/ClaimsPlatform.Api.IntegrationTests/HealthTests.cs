@@ -11,8 +11,7 @@ public sealed class HealthTests(PostgresFixture postgres)
     [Fact]
     public async Task Health_returns_ok_when_the_database_is_reachable()
     {
-        await using var factory = new ApiFactory(postgres.ConnectionString);
-        using var client = factory.CreateClient();
+        using var client = postgres.Api.CreateClient();
 
         var response = await client.GetAsync("/api/health");
 
@@ -26,7 +25,10 @@ public sealed class HealthTests(PostgresFixture postgres)
     {
         var closedPort = GetUnusedPort();
         var connectionString = $"Host=127.0.0.1;Port={closedPort};Database=claims;Username=claims;Password=claims;Timeout=1";
-        await using var factory = new ApiFactory(connectionString);
+        await using var factory = new ApiFactory(connectionString, new Dictionary<string, string?>
+        {
+            ["Database:MigrateOnStartup"] = "false",
+        });
         using var client = factory.CreateClient();
 
         var response = await client.GetAsync("/api/health");
@@ -39,8 +41,7 @@ public sealed class HealthTests(PostgresFixture postgres)
     [Fact]
     public async Task Unknown_route_returns_404_problem_details()
     {
-        await using var factory = new ApiFactory(postgres.ConnectionString);
-        using var client = factory.CreateClient();
+        using var client = postgres.Api.CreateClient();
 
         var response = await client.GetAsync("/api/does-not-exist");
 
