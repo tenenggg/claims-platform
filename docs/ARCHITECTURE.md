@@ -49,8 +49,8 @@ Angular app ──REST──▶ ASP.NET Core API (modular monolith)
 | Market | Id, Code, Name, Currency, TimeZone | Six seeded rows with generic names |
 | User | Id, DisplayName, Email, Role (Claimant / Officer / Manager), MarketId | MarketId is required for officers, null for claimants and managers (managers see all markets) |
 | Claim | Id, Reference, ClaimantId, MarketId, Line (Motor / Property), IncidentType, IncidentDate, Description, Location, AmountClaimed, Currency, PolicyNumber, VehicleRegistration?, PropertyAddress?, Status, AssignedOfficerId?, CurrentReserve, ApprovedAmount?, RejectionReasonCode?, RejectionNote?, SubmittedAt, DecidedAt?, SettledAt?, IdempotencyKey, RequestHash, row version (`xmin`) | Currency is copied from the market at submission |
-| ClaimStatusHistory | Id, ClaimId, FromStatus, ToStatus, ActorUserId, ActorRole, Note, OccurredAt | Carries info request text and claimant replies. Reassignments are logged here without a status change |
-| ReserveChange | Id, ClaimId, OldAmount, NewAmount, Reason, ActorUserId, OccurredAt | Records every reserve change |
+| ClaimStatusHistory | Id, ClaimId, Action, FromStatus, ToStatus, ActorUserId, ActorRole, Note, OccurredAt | Carries info request text, claimant replies and the approval note. Reassignments and reserve changes are logged here without a status change |
+| ReserveChange | Id, ClaimId, OldAmount, NewAmount, Reason, ActorUserId, OccurredAt | Records every reserve change (each one also gets a `reserve_changed` history row) |
 | OutboxMessage | Id (= event id), Type, Key (claim id), Payload (jsonb), OccurredAt, PublishedAt?, Attempts | Written in the same transaction as the claim change |
 | OfficerWorkload *(insights)* | OfficerId, MarketId, open claims by status | Current state, updated from events |
 | OfficerDailyPerformance *(insights)* | OfficerId, MarketId, Date, ClosedCount, ApprovedCount, RejectedCount, DecisionCount, TotalDecisionSeconds | One row per officer per day, so performance can be filtered by period (P2). Closed = Settled or Rejected; decision = Approved or Rejected |
@@ -80,7 +80,7 @@ Submitted ──pick up / assign──▶ UnderReview ◀──provide info─�
 | UnderReview, InfoRequested | Rejected | Reject | Assigned officer | Reason code + note; reserve = 0; final |
 | Approved | Settled | Mark paid | Assigned officer | Reserve = 0; final |
 | UnderReview, InfoRequested | (unchanged) | Reassign | Manager | Logged in history |
-| UnderReview, InfoRequested | (unchanged) | Update reserve | Assigned officer | Logged as a ReserveChange |
+| UnderReview, InfoRequested | (unchanged) | Update reserve | Assigned officer | Logged in history and as a ReserveChange |
 
 - **Open claims** (counted in exposure) are Submitted, UnderReview, InfoRequested and Approved. An approved claim that hasn't been paid is still a liability.
 - Transitions are methods on the Claim entity, checked against a transition table. An invalid transition or role returns **409** (or **403**) with a problem-details body.
@@ -112,7 +112,7 @@ The Angular app polls dashboards every 10–15 seconds.
 | ClaimRejected | An officer rejects a claim |
 | ClaimSettled | An approved claim is marked paid |
 
-- **Payload:** JSON with `eventId`, `eventType`, `version`, `occurredAt`, `claimId` and event-specific fields.
+- **Payload:** JSON with `eventId`, `eventType`, `version`, `occurredAt`, `claimId` and event-specific fields. Event-specific payload fields are defined in slice 4, where the outbox is built.
 - **Consumers:** the Insights module, in the same process. Other consumers, such as notifications, payments or a data warehouse, would subscribe to the same topic. They are not built here.
 
 **Reliable publishing (transactional outbox):**
@@ -130,7 +130,7 @@ The Angular app polls dashboards every 10–15 seconds.
 ## Auth and roles
 
 - Seeded users cover every role.
-- `POST /auth/dev-login { userId }` returns a signed JWT with `sub`, `role` and `marketId`. There are no passwords. This is for local use only.
+- `POST /api/auth/dev-login { userId }` returns a signed JWT with `sub`, `role` and `marketId`. There are no passwords. This is for local use only.
 - Endpoints use the standard ASP.NET Core `[Authorize]` attribute with role policies. Rules about which data a user may touch live in the application layer and are tested:
   - **Claimant:** only their own claims.
   - **Officer:** the queue and claims in their own market; can act only on claims assigned to them.
@@ -144,6 +144,8 @@ All endpoints are under `/api` and use JSON. Every endpoint except `health`, `de
 
 - **Errors** use problem details (RFC 9457): `{ type, title, status, detail, traceId }`. A 400 adds `errors: { field: [messages] }`. A 409 adds `code`: `invalid_transition`, `concurrency_conflict` or `idempotency_key_reused`.
 - **401** (no or invalid token) can come from any authenticated endpoint, so the tables below don't repeat it.
+- **Routes:** `{id}` routes carry a UUID constraint, so `mine`, `queue` and `assigned` are never read as ids.
+- **Development only:** `dev-users` and `dev-login` exist only in the Development environment. Anywhere else they return 404.
 - **403 vs 404:** a caller with the wrong role gets **403**. A claim the caller isn't allowed to see returns **404**, as if it didn't exist, so claim ids can't be probed. A staff member who can see a claim but isn't allowed to act on it (for example, an officer who isn't the assigned one) gets **403**.
 - **409** means one of three things:
   - `invalid_transition`: the action isn't allowed from the claim's current status.
@@ -164,11 +166,11 @@ All endpoints are under `/api` and use JSON. Every endpoint except `health`, `de
 | `SubmitClaimRequest` | `marketCode, line, incidentType, incidentDate, description, location, amountClaimed, policyNumber, vehicleRegistration?, propertyAddress?` |
 | `ClaimSummary` | `id, reference, status, line, incidentType, marketCode, amountClaimed, currency, submittedAt` (+ `assignedOfficer: UserSummary?` for staff) |
 | `ClaimantClaimView` | `ClaimSummary` fields + `incidentDate, description, location, policyNumber, vehicleRegistration?, propertyAddress?, approvedAmount?, rejection{reasonCode, label}?, decidedAt?, settledAt?, history[HistoryEntry]` |
-| `StaffClaimView` | `ClaimantClaimView` fields + `claimant: UserSummary, currentReserve, rejection.note?, reserveChanges[{oldAmount, newAmount, reason, actor, occurredAt}]` |
-| `HistoryEntry` | `fromStatus?, toStatus, action, actor{displayName, role}, note?, occurredAt` |
+| `StaffClaimView` | `ClaimantClaimView` fields + `claimant: UserSummary, currentReserve, rejection.note?, reserveChanges[{oldAmount, newAmount, reason, actor{displayName, role}, occurredAt}]` |
+| `HistoryEntry` | `fromStatus?, toStatus, action, actor{displayName, role}, note?, occurredAt`. `action` is one of `submitted, picked_up, assigned, reassigned, info_requested, info_provided, reserve_changed, approved, rejected, settled`. `fromStatus` is null for `submitted`. For `reassigned` and `reserve_changed`, `fromStatus` and `toStatus` are both the current status |
 | `Page<T>` | `items[T], page, pageSize, total` |
 
-Claimants don't see reserves, reserve changes, internal rejection notes or reassignments. Their `history` shows status changes, info requests, their replies and decisions.
+Claimants don't see reserves, reserve changes, internal rejection notes or reassignments. Their `history` shows status changes, info requests, their replies and decisions, and leaves out `reassigned` and `reserve_changed` entries.
 
 **Validation for `SubmitClaimRequest`:**
 - `marketCode` must be a known market.
@@ -184,8 +186,8 @@ Claimants don't see reserves, reserve changes, internal rejection notes or reass
 | Method | Path | Who | Request | Success | Errors |
 |---|---|---|---|---|---|
 | GET | `/api/health` | Anyone | — | 200 `{status}` | — |
-| GET | `/api/auth/dev-users` | Anyone (Development only) | — | 200 `UserSummary[]` | — |
-| POST | `/api/auth/dev-login` | Anyone (Development only) | `{userId}` | 200 `{token, user: UserSummary}` | 400, 404 (unknown user) |
+| GET | `/api/auth/dev-users` | Anyone (Development only) | — | 200 `UserSummary[]` | 404 (outside Development) |
+| POST | `/api/auth/dev-login` | Anyone (Development only) | `{userId}` | 200 `{token, user: UserSummary}` | 400, 404 (unknown user; outside Development) |
 | GET | `/api/reference-data` | Any role | — | 200 `ReferenceData` | — |
 | GET | `/api/claims/{id}` | Claimant (own), officer (own market), manager (any) | — | 200 `ClaimantClaimView` or `StaffClaimView` | 404 |
 
@@ -206,7 +208,7 @@ Claimants don't see reserves, reserve changes, internal rejection notes or reass
 | POST | `/api/claims/{id}/pick-up` | Officer in the claim's market | — | 200 `StaffClaimView` (status → UnderReview, assigned to caller) | 403, 404, 409 (not Submitted / already taken; conflict) |
 | POST | `/api/claims/{id}/info-requests` | Assigned officer | `{message}` (required, up to 2000 characters) | 200 `StaffClaimView` (status → InfoRequested) | 400, 403, 404, 409 (not UnderReview; conflict) |
 | POST | `/api/claims/{id}/reserve` | Assigned officer | `{amount, reason}` (amount ≥ 0, reason required) | 200 `StaffClaimView` | 400, 403, 404, 409 (not UnderReview or InfoRequested; conflict) |
-| POST | `/api/claims/{id}/approve` | Assigned officer | `{approvedAmount, note?}` (> 0 and ≤ amountClaimed) | 200 `StaffClaimView` (status → Approved, reserve = approvedAmount) | 400, 403, 404, 409 (not UnderReview; conflict) |
+| POST | `/api/claims/{id}/approve` | Assigned officer | `{approvedAmount, note?}` (> 0 and ≤ amountClaimed; `note` is stored as the history entry's note) | 200 `StaffClaimView` (status → Approved, reserve = approvedAmount) | 400, 403, 404, 409 (not UnderReview; conflict) |
 | POST | `/api/claims/{id}/reject` | Assigned officer | `{reasonCode, note}` (known reason; note required) | 200 `StaffClaimView` (status → Rejected, reserve = 0) | 400, 403, 404, 409 (not UnderReview or InfoRequested; conflict) |
 | POST | `/api/claims/{id}/settle` | Assigned officer | — | 200 `StaffClaimView` (status → Settled, reserve = 0) | 403, 404, 409 (not Approved; conflict) |
 
@@ -221,7 +223,7 @@ Claimants don't see reserves, reserve changes, internal rejection notes or reass
 | GET | `/api/insights/performance` | Manager (any market); officer (own market only) | Query: `market?, from?, to?` (default: last 30 days) | 200 `[{officer: UserSummary, marketCode, closedCount, approvedCount, rejectedCount, avgDaysToDecision}]` | 400 (from after to), 403 |
 | GET | `/api/insights/exposure` | Manager | Query: `market?, line?` | 200 `[{marketCode, currency, line, status, claimCount, reserveTotal}]` + `totalsByCurrency[{currency, reserveTotal}]` | 400, 403 |
 
-Officers see workload and performance for their own market only, because the brief says claims staff see team workload and performance (R5). For an officer, `market` defaults to their own, and asking for another market returns 403. Exposure is manager-only. Performance is summed from `OfficerDailyPerformance` rows between `from` and `to`.
+Officers see workload and performance for their own market only, because the brief says claims staff see team workload and performance (R5). For an officer, `market` defaults to their own, and asking for another market returns 403. Exposure is manager-only. Performance is summed from `OfficerDailyPerformance` rows between `from` and `to`, which are inclusive dates in UTC. `avgDaysToDecision` is `null` when the officer has no decisions in the period.
 
 Insights data comes from the Kafka-fed projections, so it can lag a few seconds behind the claim endpoints. There's no FX conversion, so totals are grouped by currency (M2).
 
@@ -264,6 +266,7 @@ These are left out on purpose to fit the 5-hour cap. Each is a known gap, not an
 - Rules that vary by market (regulatory deadlines, language or localisation).
 - Data retention, GDPR erasure and regulatory reporting.
 - Historical analytics, a BI warehouse and trend dashboards.
+- A list of an officer's closed claims. The cheap way to add it later is a `status=closed` filter on `/api/claims/assigned`.
 
 **Architecture and infrastructure**
 - A second service or API gateway.

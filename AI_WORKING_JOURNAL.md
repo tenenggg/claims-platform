@@ -210,3 +210,26 @@ An insurer handling motor and property claims across six markets needs a platfor
 **What I overrode and why:**
 - Chose option B (no new file) over the AI's recommended option A, to keep the decisions in one document.
 - Dropped my earlier plan to write a separate DESIGN.md.
+
+### 2026-12-08 — Tightening the API contract
+
+**Date:** 2026-12-08
+**Task:** Check whether the API contract in docs/ARCHITECTURE.md is complete, and fill the gaps.
+
+**My prompt:**
+> Does docs/ARCHITECTURE.md have the full API contract yet (every endpoint with method, path, role, request and response shapes, and error codes)?
+>
+> Follow-up: make fixes 1 to 6 and the /api prefix correction with my decisions (history action enum, approval note in history, actor shape for reserve changes, null average and inclusive UTC dates, UUID route constraint, 404 for dev endpoints outside Development). Leave the officer closed-claims list out of scope, and note that Kafka payloads are defined in the outbox slice.
+
+**What AI proposed:**
+- An audit: all 22 endpoints had every column, but six details were left to guess, the "Auth and roles" section had the wrong dev-login path, officers had no list of their closed claims, and Kafka event payloads weren't defined yet.
+- No extra history action values: every lifecycle action maps to one of the ten. A reserve change now also writes a history row.
+
+**What I accepted:**
+- All seven fixes from the AI's audit, and the decision to leave officer closed-claims out of scope.
+
+**What I challenged:**
+- Nothing.
+
+**What I overrode and why:**
+- Nothing.
