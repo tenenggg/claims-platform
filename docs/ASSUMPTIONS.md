@@ -1,6 +1,6 @@
 # Assumptions
 
-The problem statement (docs/PROBLEM.md) is deliberately underspecified. These are the assumptions the build rests on. Each is marked **Confirmed** (kept as proposed) or **Changed** (revised from the first proposal).
+The problem statement (docs/PROBLEM.md) is deliberately underspecified. These are the assumptions the build rests on. Each is marked **Confirmed** (kept as proposed), **Changed** (revised from the first proposal) or **Added** (added after the first list).
 
 ## Claim types
 
@@ -19,6 +19,7 @@ The problem statement (docs/PROBLEM.md) is deliberately underspecified. These ar
 | M2 | Each market uses its own currency. Exposure is reported per currency, with no live FX. | Confirmed |
 | M3 | Every claim belongs to one market. Each officer belongs to exactly one market. | Changed |
 | M4 | The workflow and rules are the same in every market (no regulatory variation). | Confirmed |
+| M5 | Claimants have no market. The claimant chooses the market when submitting a claim. | Added |
 
 ## Roles
 
@@ -28,6 +29,7 @@ The problem statement (docs/PROBLEM.md) is deliberately underspecified. These ar
 | R2 | Claims officers take claims from their market's queue and can only act on claims assigned to them. | Confirmed |
 | R3 | A manager is a staff role with dashboards across all six markets and can reassign claims that are under review or waiting for info. It's not a separate app. | Confirmed |
 | R4 | Login is a stub (seeded users with simple tokens, or a role header), not a real identity provider. | Confirmed |
+| R5 | Officers see workload and performance for their own market, because the brief says claims staff see team workload and performance. Exposure stays manager-only. | Added |
 
 ## Lifecycle
 

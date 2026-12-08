@@ -158,3 +158,31 @@ An insurer handling motor and property claims across six markets needs a platfor
 
 **What I overrode and why:**
 - Nothing.
+
+### 2026-12-08 — API contract
+
+**Date:** 2026-12-08
+**Task:** Add an API contract to docs/ARCHITECTURE.md: every REST endpoint grouped by role, with method, path, who may call it, request and response shapes, and error codes.
+
+**My prompt:**
+> Add to docs/ARCHITECTURE.md an API contract section: every REST endpoint grouped by role (claimant, officer, manager), with method, path, who may call it, request and response shape, and the error codes it can return (400 validation, 403 wrong role, 404, 409 invalid state or version conflict). No code. Wait for my approval.
+>
+> Follow-up: "OK", then "add it, just okey with everything".
+
+**What AI proposed:**
+- 22 endpoints in four groups (public/shared, claimant, officer, manager), shared shapes, validation rules and error conventions, with 404 for claims the caller may not see.
+- Five follow-up points:
+  - Officers should see workload and performance for their own market, because the brief says claims staff see them.
+  - A daily performance table so the period filter works.
+  - Rejecting a reused idempotency key with a different body.
+  - Recording that claimants choose the market on submit.
+  - Pointing the Libraries row at this section instead of docs/API.md.
+
+**What I accepted:**
+- The contract as drafted, and all five follow-up changes (new assumptions M5 and R5).
+
+**What I challenged:**
+- Nothing.
+
+**What I overrode and why:**
+- Nothing.

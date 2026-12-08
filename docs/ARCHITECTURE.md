@@ -28,7 +28,7 @@ Angular app ──REST──▶ ASP.NET Core API (modular monolith)
 | 3 | Sync vs async | REST for commands and queries; Kafka for domain events | Commands over Kafka | A user waiting for an answer needs request/response. Events record facts that already happened, for consumers the claims module shouldn't need to know about. |
 | 4 | Event publishing | Transactional outbox + background publisher; idempotent consumer | Direct publish after commit | Direct publish writes to two systems with no shared transaction, so an event can be lost or sent for a change that rolled back. The outbox writes the event in the same transaction. Delivery is at-least-once, so consumers ignore events they've already processed. |
 | 5 | Concurrent officers | Optimistic concurrency (EF Core token on `xmin`) + state machine check | Pessimistic lock / conditional UPDATE | Conflicts are rare, so no locks are held. The second writer gets a clear 409. It covers every command without hand-written SQL. |
-| 6 | Duplicate submission | `Idempotency-Key` header + unique index on (claimant, key) | Content-based dedupe | Exact and safe under retries. A repeat returns the original claim. Content matching can block a genuine second claim or miss a duplicate with a typo. |
+| 6 | Duplicate submission | `Idempotency-Key` header + unique index on (claimant, key) | Content-based dedupe | Exact and safe under retries. A repeat with the same body returns the original claim; the same key with a different body is rejected. Content matching can block a genuine second claim or miss a duplicate with a typo. |
 | 7 | Auth | Dev-login endpoint issuing a signed JWT | Fake user-id header | Uses the standard ASP.NET Core auth pipeline and policies. A real identity provider replaces the dev-login endpoint through configuration. |
 | 8 | Local dev | Docker Compose for PostgreSQL and Kafka; API and web app run directly | Everything in Compose | Fast inner loop with a debugger. Matches the "docker compose plus simple run commands" requirement. |
 
@@ -40,11 +40,12 @@ Angular app ──REST──▶ ASP.NET Core API (modular monolith)
 |---|---|---|
 | Market | Id, Code, Name, Currency, TimeZone | Six seeded rows with generic names |
 | User | Id, DisplayName, Email, Role (Claimant / Officer / Manager), MarketId | MarketId is required for officers, null for claimants and managers (managers see all markets) |
-| Claim | Id, Reference, ClaimantId, MarketId, Line (Motor / Property), IncidentType, IncidentDate, Description, Location, AmountClaimed, Currency, PolicyNumber, VehicleRegistration?, PropertyAddress?, Status, AssignedOfficerId?, CurrentReserve, ApprovedAmount?, RejectionReasonCode?, RejectionNote?, SubmittedAt, DecidedAt?, SettledAt?, IdempotencyKey, row version (`xmin`) | Currency is copied from the market at submission |
+| Claim | Id, Reference, ClaimantId, MarketId, Line (Motor / Property), IncidentType, IncidentDate, Description, Location, AmountClaimed, Currency, PolicyNumber, VehicleRegistration?, PropertyAddress?, Status, AssignedOfficerId?, CurrentReserve, ApprovedAmount?, RejectionReasonCode?, RejectionNote?, SubmittedAt, DecidedAt?, SettledAt?, IdempotencyKey, RequestHash, row version (`xmin`) | Currency is copied from the market at submission |
 | ClaimStatusHistory | Id, ClaimId, FromStatus, ToStatus, ActorUserId, ActorRole, Note, OccurredAt | Carries info request text and claimant replies. Reassignments are logged here without a status change |
 | ReserveChange | Id, ClaimId, OldAmount, NewAmount, Reason, ActorUserId, OccurredAt | Records every reserve change |
 | OutboxMessage | Id (= event id), Type, Key (claim id), Payload (jsonb), OccurredAt, PublishedAt?, Attempts | Written in the same transaction as the claim change |
-| OfficerWorkload *(insights)* | OfficerId, MarketId, counts by status, closed count, total decision time | Updated from events |
+| OfficerWorkload *(insights)* | OfficerId, MarketId, open claims by status | Current state, updated from events |
+| OfficerDailyPerformance *(insights)* | OfficerId, MarketId, Date, ClosedCount, ApprovedCount, RejectedCount, DecisionCount, TotalDecisionSeconds | One row per officer per day, so performance can be filtered by period (P2). Closed = Settled or Rejected; decision = Approved or Rejected |
 | MarketExposure *(insights)* | MarketId, Line, Status, Currency, ReserveTotal, ClaimCount | Updated from events |
 | ProcessedEvent *(insights)* | EventId, ProcessedAt | Makes the consumer idempotent |
 
@@ -115,7 +116,7 @@ The Angular app polls dashboards every 10–15 seconds.
 ## Concurrency and duplicates
 
 - **Two officers on one claim:** the Claim row carries an EF Core concurrency token mapped to Postgres `xmin`. The second save fails with a concurrency exception, and the API returns 409 ("claim was changed by someone else"). The state machine check also rejects stale actions, such as picking up a claim that's already UnderReview.
-- **Duplicate submission:** the client sends an `Idempotency-Key` (UUID per form). A unique index on (ClaimantId, IdempotencyKey) catches repeats, and the API returns the original claim. The UI also disables Submit while a request is in flight.
+- **Duplicate submission:** the client sends an `Idempotency-Key` (UUID per form). A unique index on (ClaimantId, IdempotencyKey) catches repeats. The claim also stores a hash of the request body: a repeat with the same body returns the original claim, and the same key with a different body returns 409 `idempotency_key_reused`, which catches client bugs. The UI also disables Submit while a request is in flight.
 - **Duplicate events:** handled by ProcessedEvent (see above).
 
 ## Auth and roles
@@ -133,12 +134,13 @@ All endpoints are under `/api` and use JSON. Every endpoint except `health`, `de
 
 ### Conventions
 
-- **Errors** use problem details (RFC 9457): `{ type, title, status, detail, traceId }`. A 400 adds `errors: { field: [messages] }`. A 409 adds `code`: `invalid_transition` or `concurrency_conflict`.
+- **Errors** use problem details (RFC 9457): `{ type, title, status, detail, traceId }`. A 400 adds `errors: { field: [messages] }`. A 409 adds `code`: `invalid_transition`, `concurrency_conflict` or `idempotency_key_reused`.
 - **401** (no or invalid token) can come from any authenticated endpoint, so the tables below don't repeat it.
 - **403 vs 404:** a caller with the wrong role gets **403**. A claim the caller isn't allowed to see returns **404**, as if it didn't exist, so claim ids can't be probed. A staff member who can see a claim but isn't allowed to act on it (for example, an officer who isn't the assigned one) gets **403**.
-- **409** means one of two things:
+- **409** means one of three things:
   - `invalid_transition`: the action isn't allowed from the claim's current status.
   - `concurrency_conflict`: someone else changed the claim between read and write (`xmin`).
+  - `idempotency_key_reused`: a claim was already submitted with this key and a different body.
 - **Formats:**
   - Enums are strings (`"Motor"`, `"UnderReview"`).
   - Money is a decimal number with 2 places, plus the claim's `currency`.
@@ -183,7 +185,7 @@ Claimants don't see reserves, reserve changes, internal rejection notes or reass
 
 | Method | Path | Who | Request | Success | Errors |
 |---|---|---|---|---|---|
-| POST | `/api/claims` | Claimant | Header `Idempotency-Key` (UUID) + `SubmitClaimRequest` | 201 `ClaimantClaimView` + `Location`; 200 with the original claim on a repeat key | 400 (validation, missing key), 403 |
+| POST | `/api/claims` | Claimant | Header `Idempotency-Key` (UUID) + `SubmitClaimRequest` | 201 `ClaimantClaimView` + `Location`; 200 with the original claim on a repeat key with the same body | 400 (validation, missing key), 403, 409 (`idempotency_key_reused`) |
 | GET | `/api/claims/mine` | Claimant | — | 200 `ClaimSummary[]`, newest first | 403 |
 | POST | `/api/claims/{id}/info-responses` | Claimant who owns the claim | `{message}` (required, up to 2000 characters) | 200 `ClaimantClaimView` (status → UnderReview) | 400, 403, 404, 409 (not InfoRequested; conflict) |
 
@@ -200,16 +202,18 @@ Claimants don't see reserves, reserve changes, internal rejection notes or reass
 | POST | `/api/claims/{id}/reject` | Assigned officer | `{reasonCode, note}` (known reason; note required) | 200 `StaffClaimView` (status → Rejected, reserve = 0) | 400, 403, 404, 409 (not UnderReview or InfoRequested; conflict) |
 | POST | `/api/claims/{id}/settle` | Assigned officer | — | 200 `StaffClaimView` (status → Settled, reserve = 0) | 403, 404, 409 (not Approved; conflict) |
 
-### Manager
+### Manager (and officer insights)
 
 | Method | Path | Who | Request | Success | Errors |
 |---|---|---|---|---|---|
 | GET | `/api/claims` | Manager | Query: `market?, status?, line?, assignedOfficerId?, page=1, pageSize=20 (max 100)` | 200 `Page<ClaimSummary>`, newest first | 400 (bad filter), 403 |
 | GET | `/api/officers` | Manager | Query: `market?` | 200 `UserSummary[]` | 400, 403 |
 | POST | `/api/claims/{id}/assign` | Manager | `{officerId}` (an officer in the claim's market) | 200 `StaffClaimView`. Submitted → UnderReview; in UnderReview or InfoRequested the officer changes and the status stays the same | 400 (unknown officer or wrong market), 403, 404, 409 (Approved, Rejected or Settled; conflict) |
-| GET | `/api/insights/workload` | Manager | Query: `market?` | 200 `[{marketCode, unassignedCount, officers[{officer: UserSummary, openByStatus{status: count}}]}]` | 400, 403 |
-| GET | `/api/insights/performance` | Manager | Query: `market?, from?, to?` (default: last 30 days) | 200 `[{officer: UserSummary, marketCode, closedCount, approvedCount, rejectedCount, avgDaysToDecision}]` | 400 (from after to), 403 |
+| GET | `/api/insights/workload` | Manager (any market); officer (own market only) | Query: `market?` | 200 `[{marketCode, unassignedCount, officers[{officer: UserSummary, openByStatus{status: count}}]}]` | 400, 403 |
+| GET | `/api/insights/performance` | Manager (any market); officer (own market only) | Query: `market?, from?, to?` (default: last 30 days) | 200 `[{officer: UserSummary, marketCode, closedCount, approvedCount, rejectedCount, avgDaysToDecision}]` | 400 (from after to), 403 |
 | GET | `/api/insights/exposure` | Manager | Query: `market?, line?` | 200 `[{marketCode, currency, line, status, claimCount, reserveTotal}]` + `totalsByCurrency[{currency, reserveTotal}]` | 400, 403 |
+
+Officers see workload and performance for their own market only, because the brief says claims staff see team workload and performance (R5). For an officer, `market` defaults to their own, and asking for another market returns 403. Exposure is manager-only. Performance is summed from `OfficerDailyPerformance` rows between `from` and `to`.
 
 Insights data comes from the Kafka-fed projections, so it can lag a few seconds behind the claim endpoints. There's no FX conversion, so totals are grouped by currency (M2).
 
@@ -223,7 +227,7 @@ Insights data comes from the Kafka-fed projections, so it can lag a few seconds 
 | Migrations | EF Core migrations, applied at startup in Development | DbUp / SQL scripts |
 | Validation | FluentValidation | DataAnnotations |
 | API docs | Microsoft.AspNetCore.OpenApi + Scalar UI | Swashbuckle |
-| API contract | Endpoints, DTOs and error codes written in `docs/API.md` before each slice; the generated OpenAPI is published | Hand-written `openapi.yaml` first |
+| API contract | Endpoints, shapes and error codes agreed in the API contract section of this doc before coding; the generated OpenAPI is published | Hand-written `openapi.yaml` first |
 | Logging | Built-in `ILogger`, JSON console output, correlation id | Serilog |
 | Unit tests | xUnit + Shouldly | NUnit, FluentAssertions (v8 is commercially licensed) |
 | Integration tests | WebApplicationFactory + Testcontainers (PostgreSQL, Kafka) | EF InMemory / SQLite (can't test `xmin`, partial indexes or transactions) |
