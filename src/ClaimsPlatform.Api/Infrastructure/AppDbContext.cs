@@ -1,5 +1,8 @@
 using ClaimsPlatform.Api.Claims;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using ClaimsPlatform.Api.Identity;
+using ClaimsPlatform.Api.Outbox;
 using ClaimsPlatform.Api.Reference;
 using Microsoft.EntityFrameworkCore;
 
@@ -15,6 +18,43 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     public DbSet<Claim> Claims => Set<Claim>();
     public DbSet<ClaimStatusHistory> ClaimStatusHistory => Set<ClaimStatusHistory>();
     public DbSet<ReserveChange> ReserveChanges => Set<ReserveChange>();
+    public DbSet<OutboxMessage> OutboxMessages => Set<OutboxMessage>();
+
+    public static readonly JsonSerializerOptions EventJson = new(JsonSerializerDefaults.Web)
+    {
+        Converters = { new JsonStringEnumConverter() },
+    };
+
+    // Writes the claims' pending events to the outbox in the same transaction as the claims themselves.
+    public override async Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
+    {
+        var claims = StageOutbox();
+        var result = await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+        claims.ForEach(c => c.ClearPendingEvents());
+        return result;
+    }
+
+    public override int SaveChanges(bool acceptAllChangesOnSuccess)
+    {
+        var claims = StageOutbox();
+        var result = base.SaveChanges(acceptAllChangesOnSuccess);
+        claims.ForEach(c => c.ClearPendingEvents());
+        return result;
+    }
+
+    private List<Claim> StageOutbox()
+    {
+        var claims = ChangeTracker.Entries<Claim>().Select(e => e.Entity).Where(c => c.PendingEvents.Count > 0).ToList();
+        foreach (var e in claims.SelectMany(c => c.PendingEvents))
+        {
+            if (OutboxMessages.Local.Any(m => m.Id == e.EventId))
+            {
+                continue;
+            }
+            OutboxMessages.Add(new OutboxMessage(e.EventId, e.EventType, e.ClaimId.ToString(), JsonSerializer.Serialize(e, EventJson), e.OccurredAt));
+        }
+        return claims;
+    }
 
     protected override void ConfigureConventions(ModelConfigurationBuilder builder)
     {
@@ -57,6 +97,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             e.Property(c => c.Number).HasDefaultValueSql("nextval('claims.claim_number_seq')");
             e.HasIndex(c => c.Number).IsUnique();
             e.Ignore(c => c.Reference);
+            e.Ignore(c => c.PendingEvents);
             e.HasOne(c => c.Claimant).WithMany().HasForeignKey(c => c.ClaimantId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne(c => c.AssignedOfficer).WithMany().HasForeignKey(c => c.AssignedOfficerId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne(c => c.Market).WithMany().HasForeignKey(c => c.MarketId).OnDelete(DeleteBehavior.Restrict);
@@ -76,6 +117,18 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             e.HasOne(h => h.Actor).WithMany().HasForeignKey(h => h.ActorUserId).OnDelete(DeleteBehavior.Restrict);
             e.Ignore(h => h.IsVisibleToClaimant);
             e.HasIndex(h => new { h.ClaimId, h.OccurredAt });
+        });
+
+        model.Entity<OutboxMessage>(e =>
+        {
+            e.ToTable("outbox_messages", "claims");
+            e.Property(m => m.Id).ValueGeneratedNever();
+            e.Property(m => m.Type).HasMaxLength(50);
+            e.Property(m => m.Key).HasMaxLength(50);
+            e.Property(m => m.Payload).HasColumnType("jsonb");
+            e.Property(m => m.LastError).HasMaxLength(2000);
+            // The publisher only ever reads unpublished rows.
+            e.HasIndex(m => new { m.OccurredAt, m.Id }).HasFilter("\"PublishedAt\" IS NULL").HasDatabaseName("ix_outbox_unpublished");
         });
 
         model.Entity<ReserveChange>(e =>

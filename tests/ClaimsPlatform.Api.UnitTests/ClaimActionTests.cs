@@ -156,7 +156,7 @@ public sealed class ClaimActionTests
     }
 
     private static Claim NewClaim(decimal amount = 500m) =>
-        Claim.Submit(Claimant, SeedData.AllMarkets().Single(m => m.Id == SeedData.Markets.A), ClaimLine.Motor, IncidentType.Collision,
+        Claim.Submit(1, Claimant, SeedData.AllMarkets().Single(m => m.Id == SeedData.Markets.A), ClaimLine.Motor, IncidentType.Collision,
             new DateOnly(2026, 12, 1), "Description", "Location", amount, "POL-1", "AB12 CDE", null, Guid.NewGuid(), "hash", Now);
 
     private static Claim PickedUp(decimal amount = 500m)

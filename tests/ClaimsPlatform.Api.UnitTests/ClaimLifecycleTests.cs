@@ -97,7 +97,7 @@ public sealed class ClaimLifecycleTests
     {
         var claimant = SeedData.AllUsers().Single(u => u.Id == SeedData.Users.ClaimantOne);
         var market = SeedData.AllMarkets().Single(m => m.Id == SeedData.Markets.A);
-        return Claim.Submit(claimant, market, ClaimLine.Motor, IncidentType.Collision, new DateOnly(2026, 12, 1),
+        return Claim.Submit(1, claimant, market, ClaimLine.Motor, IncidentType.Collision, new DateOnly(2026, 12, 1),
             "Description", "Location", 500m, "POL-1", "AB12 CDE", null, Guid.NewGuid(), "hash", DateTimeOffset.UtcNow);
     }
 }

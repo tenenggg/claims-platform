@@ -363,3 +363,39 @@ An insurer handling motor and property claims across six markets needs a platfor
 
 **What I overrode and why:**
 - Nothing.
+
+### 2026-12-08 — Slice 4: transactional outbox and Kafka publisher
+
+**Date:** 2026-12-08
+**Task:** Write a domain event for every claim change into an outbox table in the same transaction, and publish it to Kafka from a background publisher.
+
+**My prompt:**
+> Approved the slice 4 plan.
+
+**What AI proposed:**
+- Plan:
+  - Each claim action raises a domain event. `AppDbContext.SaveChanges` writes pending events to `outbox_messages` in the same transaction as the claim change.
+  - One payload shape for all events: an envelope (`eventId`, `eventType`, `version`, `occurredAt`, `claimId`) plus a snapshot of the claim with the values from before the change. No free text goes on the topic.
+  - A background publisher sends unpublished rows in order to `claims.events` (3 partitions), keyed by claim id, with an `eventType` header, an idempotent producer and `acks=all`.
+  - The payload table and a single-instance note go into ARCHITECTURE.md.
+- During the build:
+  - The claim number is taken from the database sequence before saving, so the ClaimSubmitted event already carries the claim reference.
+  - Config flags `Kafka:Enabled` and `Kafka:PublisherEnabled`, so tests without Kafka still run.
+  - Integration tests use a Kafka Testcontainer, with a separate topic per test.
+- Design change during the build:
+  - The first design counted every failure toward the 5-attempt limit, so a short Kafka outage would have dropped events. Now only failures caused by the message itself count. Transient failures (broker down, timeouts, unknown topic) retry without limit.
+  - The publisher creates the topic on first use instead of at startup, so the API starts and accepts claims when Kafka is down.
+  - The publisher stops a batch at the first failure, so events for one claim are never sent out of order.
+- Bugs found and fixed:
+  - EF treated the pending-events list as a relationship. It's now ignored in the model.
+  - The test consumer subscribed before the topic existed. It now waits until the topic is available.
+- Smoke test against Compose: a submitted claim's event reached `claims.events` with the right key, header and payload.
+
+**What I accepted:**
+- The plan, the build choices, the design change and the fixes, as listed above.
+
+**What I challenged:**
+- Nothing.
+
+**What I overrode and why:**
+- Nothing.

@@ -94,7 +94,7 @@ public static class ClaimActionEndpoints
         Guid id, HttpContext context, AppDbContext db, CancellationToken ct, bool requireAssigned, Action<Claim, User> action)
     {
         var caller = CurrentUser.From(context.User);
-        var claim = await db.Claims.Include(c => c.AssignedOfficer).SingleOrDefaultAsync(c => c.Id == id, ct);
+        var claim = await db.Claims.Include(c => c.Market).Include(c => c.AssignedOfficer).SingleOrDefaultAsync(c => c.Id == id, ct);
         if (claim is null || !ClaimEndpoints.CanSee(caller, claim))
         {
             return ApiResults.NotFound("Claim not found.");

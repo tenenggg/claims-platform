@@ -96,8 +96,8 @@ public sealed class PickUpTests(PostgresFixture postgres)
         var options = new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(postgres.ConnectionString).Options;
         await using var first = new AppDbContext(options);
         await using var second = new AppDbContext(options);
-        var claimInFirst = await first.Claims.SingleAsync(c => c.Id == claim.Id);
-        var claimInSecond = await second.Claims.SingleAsync(c => c.Id == claim.Id);
+        var claimInFirst = await first.Claims.Include(c => c.Market).SingleAsync(c => c.Id == claim.Id);
+        var claimInSecond = await second.Claims.Include(c => c.Market).SingleAsync(c => c.Id == claim.Id);
 
         claimInFirst.PickUp(await first.Users.SingleAsync(u => u.Id == SeedData.Users.OfficerA1), DateTimeOffset.UtcNow);
         await first.SaveChangesAsync();

@@ -51,7 +51,7 @@ Angular app ──REST──▶ ASP.NET Core API (modular monolith)
 | Claim | Id, Reference, ClaimantId, MarketId, Line (Motor / Property), IncidentType, IncidentDate, Description, Location, AmountClaimed, Currency, PolicyNumber, VehicleRegistration?, PropertyAddress?, Status, AssignedOfficerId?, CurrentReserve, ApprovedAmount?, RejectionReasonCode?, RejectionNote?, SubmittedAt, DecidedAt?, SettledAt?, IdempotencyKey, RequestHash, row version (`xmin`) | Currency is copied from the market at submission |
 | ClaimStatusHistory | Id, ClaimId, Action, FromStatus, ToStatus, ActorUserId, ActorRole, Note, OccurredAt | Carries info request text, claimant replies and the approval note. Reassignments and reserve changes are logged here without a status change |
 | ReserveChange | Id, ClaimId, OldAmount, NewAmount, Reason, ActorUserId, OccurredAt | Records every reserve change (each one also gets a `reserve_changed` history row) |
-| OutboxMessage | Id (= event id), Type, Key (claim id), Payload (jsonb), OccurredAt, PublishedAt?, Attempts | Written in the same transaction as the claim change |
+| OutboxMessage | Id (= event id), Type, Key (claim id), Payload (jsonb), OccurredAt, PublishedAt?, Attempts, LastError? | Written in the same transaction as the claim change |
 | OfficerWorkload *(insights)* | OfficerId, MarketId, open claims by status | Current state, updated from events |
 | OfficerDailyPerformance *(insights)* | OfficerId, MarketId, Date, ClosedCount, ApprovedCount, RejectedCount, DecisionCount, TotalDecisionSeconds | One row per officer per day, so performance can be filtered by period (P2). Closed = Settled or Rejected; decision = Approved or Rejected |
 | MarketExposure *(insights)* | MarketId, Line, Status, Currency, ReserveTotal, ClaimCount | Updated from events |
@@ -112,14 +112,35 @@ The Angular app polls dashboards every 10–15 seconds.
 | ClaimRejected | An officer rejects a claim |
 | ClaimSettled | An approved claim is marked paid |
 
-- **Payload:** JSON with `eventId`, `eventType`, `version`, `occurredAt`, `claimId` and event-specific fields. Event-specific payload fields are defined in slice 4, where the outbox is built.
+- **Message:** key = claim id; header `eventType`; value = the JSON payload below.
+- **Payload:** every event has the same shape, an envelope plus a snapshot of the claim after the change, with the values from before the change next to it. A consumer can update its projections from one event without calling back into Claims. No free text (descriptions, notes, messages) is ever put on the topic.
+
+| Field | Type | Notes |
+|---|---|---|
+| `eventId` | uuid | Unique per event; consumers use it to skip duplicates |
+| `eventType` | string | One of the event names above |
+| `version` | int | Payload schema version, currently `1` |
+| `occurredAt` | timestamp (UTC) | When the change happened |
+| `claimId` | uuid | Also the message key |
+| `claim.reference` | string | e.g. `CLM-000042` |
+| `claim.marketCode`, `claim.line`, `claim.currency` | string | |
+| `claim.status`, `claim.previousStatus` | string | `previousStatus` is null on ClaimSubmitted; equal to `status` when the status didn't change |
+| `claim.assignedOfficerId`, `claim.previousOfficerId` | uuid? | |
+| `claim.currentReserve`, `claim.previousReserve` | decimal | `previousReserve` is 0 on ClaimSubmitted |
+| `claim.amountClaimed`, `claim.approvedAmount` | decimal, decimal? | |
+| `claim.submittedAt`, `claim.decidedAt` | timestamp, timestamp? | |
 - **Consumers:** the Insights module, in the same process. Other consumers, such as notifications, payments or a data warehouse, would subscribe to the same topic. They are not built here.
 
 **Reliable publishing (transactional outbox):**
 1. The command handler changes the claim and inserts an `OutboxMessage` in one database transaction.
 2. A background publisher reads unpublished rows in order, publishes them with the claim id as key, and sets `PublishedAt`.
-3. If Kafka is down, rows wait and are retried. After N failed attempts a row is logged and skipped. There's no dead-letter topic.
-4. The Insights consumer records each `eventId` in `ProcessedEvent` in the same transaction as its projection update. It skips any event it has already processed.
+3. The publisher stops a batch at the first failure, so a later event for a claim is never sent before an earlier one.
+   - **Transient failures** (broker down, timeouts, topic not yet available) are logged and retried on the next poll **without limit**, so a Kafka outage of any length loses no events.
+   - **Permanent failures** (the message itself is rejected) count toward `Attempts`. After 5 a row is logged and skipped. There's no dead-letter topic.
+   - *Changed in slice 4:* the first design counted every failure, which would have dropped events after a short outage.
+4. The publisher creates the topic (3 partitions) on first use, so the API starts and accepts claims even when Kafka is down.
+5. **Single instance only.** The publisher assumes one API instance. Running several would need row claiming (`SELECT … FOR UPDATE SKIP LOCKED`) to avoid duplicate publishes; at-least-once consumers would still cope, but ordering per claim would not be guaranteed.
+6. The Insights consumer records each `eventId` in `ProcessedEvent` in the same transaction as its projection update. It skips any event it has already processed.
 
 ## Concurrency and duplicates
 
@@ -247,7 +268,7 @@ Insights data comes from the Kafka-fed projections, so it can lag a few seconds 
 ## Local development
 
 - `docker compose up -d` starts PostgreSQL 17 and Kafka (`apache/kafka`, KRaft mode, single broker, no ZooKeeper).
-- The API runs with `dotnet run`. In Development it applies migrations, creates the Kafka topic and seeds markets and users.
+- The API runs with `dotnet run`. In Development it applies migrations and seeds markets and users. The outbox publisher creates the Kafka topic on first use.
 - The Angular app (if built) runs with `npm start`.
 - Exact commands live in the README.
 

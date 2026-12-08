@@ -3,6 +3,7 @@ using ClaimsPlatform.Api.Claims;
 using ClaimsPlatform.Api.Health;
 using ClaimsPlatform.Api.Identity;
 using ClaimsPlatform.Api.Infrastructure;
+using ClaimsPlatform.Api.Outbox;
 using ClaimsPlatform.Api.Reference;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
@@ -28,6 +29,8 @@ builder.Services.AddDbContext<AppDbContext>((sp, o) => o.UseNpgsql(
     npgsql => npgsql.MigrationsHistoryTable("__EFMigrationsHistory", "public")));
 
 builder.Services.AddClaimsAuth(builder.Configuration);
+// The publisher creates the Kafka topic on first use, so the API starts and accepts claims even if Kafka is down.
+builder.Services.AddOutboxPublishing(builder.Configuration);
 
 var app = builder.Build();
 

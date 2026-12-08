@@ -53,7 +53,8 @@ public static class ClaimEndpoints
             return ApiResults.Validation(IdempotencyKeyHeader, "An Idempotency-Key header with a UUID is required.");
         }
 
-        var markets = await db.Markets.AsNoTracking().ToListAsync(ct);
+        // Tracked: the new claim references its market, which must not be inserted again.
+        var markets = await db.Markets.ToListAsync(ct);
         var validation = await new SubmitClaimValidator(markets, clock).ValidateAsync(request, ct);
         if (!validation.IsValid)
         {
@@ -69,8 +70,9 @@ public static class ClaimEndpoints
 
         var claimant = await db.Users.SingleAsync(u => u.Id == caller.Id, ct);
         var market = markets.Single(m => m.Code == request.MarketCode);
+        var number = await db.Database.SqlQuery<long>($"SELECT nextval('claims.claim_number_seq') AS \"Value\"").SingleAsync(ct);
         var claim = Claim.Submit(
-            claimant, market, request.Line!.Value, request.IncidentType!.Value, request.IncidentDate!.Value,
+            number, claimant, market, request.Line!.Value, request.IncidentType!.Value, request.IncidentDate!.Value,
             request.Description!, request.Location!, request.AmountClaimed!.Value, request.PolicyNumber!,
             request.VehicleRegistration, request.PropertyAddress, idempotencyKey, requestHash, clock.GetUtcNow());
 

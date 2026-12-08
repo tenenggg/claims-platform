@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using Testcontainers.PostgreSql;
 
 namespace ClaimsPlatform.Api.IntegrationTests;
@@ -16,6 +17,10 @@ public sealed class PostgresFixture : IAsyncLifetime
     public string ConnectionString => _container.GetConnectionString();
 
     public ApiFactory Api { get; private set; } = null!;
+
+    public ClaimsPlatform.Api.Infrastructure.AppDbContext NewDbContext() =>
+        new(new Microsoft.EntityFrameworkCore.DbContextOptionsBuilder<ClaimsPlatform.Api.Infrastructure.AppDbContext>()
+            .UseNpgsql(ConnectionString, o => o.MigrationsHistoryTable("__EFMigrationsHistory", "public")).Options);
 
     public async Task InitializeAsync()
     {
