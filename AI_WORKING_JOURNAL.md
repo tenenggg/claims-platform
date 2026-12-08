@@ -498,3 +498,41 @@ An insurer handling motor and property claims across six markets needs a platfor
 
 **What I overrode and why:**
 - Nothing.
+
+### 2026-12-08 — Review: weak spots, breaking tests and fixes
+
+**Date:** 2026-12-08
+**Task:** Review the finished system with fresh eyes, write tests that try to break its weakest spots, fix what fails, and check the whole flow end to end against the running stack.
+
+**My prompt:**
+> Review what we built with fresh eyes. List the 10 weakest spots: race conditions, missing validation, authorization gaps, event loss, N+1 queries. Then write tests that try to break each one, run them, and fix what fails. Show me before/after. Do an end-to-end check against the running stack: submit a claim as a claimant, pick it up and request info as an officer, respond as the claimant, settle it, then check the insights numbers. Give me the exact curl commands (or Swagger steps) so I can repeat it by hand.
+
+**What AI proposed:**
+- Ten weak spots, each with a test in `WeakSpotTests`:
+  1. Race: the Insights projector read and rewrote counters, so two events at once could lose an update. **Failed** (3 expected, 2 counted).
+  2. Event loss: two events creating the same new Insights row at once; the clash was treated as a duplicate and one event was dropped. **Failed.**
+  3. Validation: a reserve too big for the database column returned a 500. **Failed.**
+  4. Validation: no length limits on location, policy number, registration or address. **Failed** (the claim was saved).
+  5. Validation: a huge page number overflowed the offset and returned a 500 (smaller huge pages silently read the wrong offset). **Failed.**
+  6. Race: 10 concurrent submits with one idempotency key. Held: one claim, one event.
+  7. Race: approve and reject at the same moment. Held: one winner, and the status, reserve and events all agree.
+  8. Authorization: 26 calls by the wrong role, market, officer or claimant. Held: all refused, nothing changed.
+  9. Event loss: concurrent reserve changes. Held: events = committed changes = reserve rows.
+  10. N+1: query counts for list and detail endpoints. Held: unchanged as the data grew.
+- Fixes:
+  - The projector now writes with atomic SQL upserts (add a delta), inserts the event id first in the same transaction, and touches rows in a fixed order. This also makes several consumer instances safe.
+  - A maximum on reserve and approve amounts that fits the column.
+  - Length limits on submitted claim fields (200, 50, 20, 200), matching the web form.
+  - The paging offset is worked out in 64 bits, and a page past the end is empty.
+- Found while re-running: the Kafka Insights test picked up other tests' unpublished events and only passed by test order. It now marks older outbox rows as published before it starts.
+- End-to-end check against Compose: a claim in MKT-C went from Submitted to Settled. While it was waiting for information, the dashboards showed it as InfoRequested with GBP 1,800 exposure. After settlement it left workload and exposure, and performance gained one approved and one closed. The database confirmed all six events were published and projected. The curl commands and Scalar steps were given for repeating it by hand.
+- ARCHITECTURE.md updated with the field limits, the reserve maximum and how the projector writes.
+
+**What I accepted:**
+- The ten weak spots, the tests, the fixes and the test-isolation fix, as listed above. I asked for the fixes in the prompt, so they were made without a separate plan stop; the commit waited for my OK.
+
+**What I challenged:**
+- Nothing.
+
+**What I overrode and why:**
+- Nothing.

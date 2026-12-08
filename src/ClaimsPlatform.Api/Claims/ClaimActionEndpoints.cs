@@ -22,6 +22,9 @@ public static class ClaimActionEndpoints
 {
     public const int MaxTextLength = 2000;
 
+    // The largest amount a numeric(18,2) column holds. Larger values would fail in the database (a 500).
+    public const decimal MaxAmount = 9_999_999_999_999_999.99m;
+
     public static IEndpointRouteBuilder MapClaimActionEndpoints(this IEndpointRouteBuilder app)
     {
         var group = app.MapGroup("/api/claims/{id:guid}").WithTags("Claim actions").RequireAuthorization();
@@ -148,6 +151,10 @@ public static class ClaimActionEndpoints
         if (amount < 0 || (!allowZero && amount == 0))
         {
             return ApiResults.Validation(field, allowZero ? $"{field} can't be negative." : $"{field} must be greater than 0.");
+        }
+        if (amount > MaxAmount)
+        {
+            return ApiResults.Validation(field, $"{field} is too large.");
         }
 
         return decimal.Round(amount, 2) != amount

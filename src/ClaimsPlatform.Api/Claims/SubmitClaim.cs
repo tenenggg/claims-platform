@@ -23,6 +23,10 @@ public sealed record SubmitClaimRequest(
 public sealed class SubmitClaimValidator : AbstractValidator<SubmitClaimRequest>
 {
     public const int MaxDescriptionLength = 2000;
+    public const int MaxLocationLength = 200;
+    public const int MaxPolicyNumberLength = 50;
+    public const int MaxVehicleRegistrationLength = 20;
+    public const int MaxPropertyAddressLength = 200;
 
     public SubmitClaimValidator(IReadOnlyCollection<Market> markets, TimeProvider clock)
     {
@@ -46,14 +50,14 @@ public sealed class SubmitClaimValidator : AbstractValidator<SubmitClaimRequest>
             .When(r => r.IncidentDate is not null && markets.Any(m => m.Code == r.MarketCode), ApplyConditionTo.CurrentValidator);
 
         RuleFor(r => r.Description).NotEmpty().MaximumLength(MaxDescriptionLength);
-        RuleFor(r => r.Location).NotEmpty();
+        RuleFor(r => r.Location).NotEmpty().MaximumLength(MaxLocationLength);
 
         RuleFor(r => r.AmountClaimed)
             .NotNull()
             .GreaterThan(0)
             .PrecisionScale(18, 2, ignoreTrailingZeros: true);
 
-        RuleFor(r => r.PolicyNumber).NotEmpty();
+        RuleFor(r => r.PolicyNumber).NotEmpty().MaximumLength(MaxPolicyNumberLength);
 
         RuleFor(r => r.VehicleRegistration).NotEmpty()
             .When(r => r.Line == ClaimLine.Motor)
@@ -62,6 +66,10 @@ public sealed class SubmitClaimValidator : AbstractValidator<SubmitClaimRequest>
         RuleFor(r => r.PropertyAddress).NotEmpty()
             .When(r => r.Line == ClaimLine.Property)
             .WithMessage("Property address is required for property claims.");
+
+        // Checked whatever the line, so an over-long value is never accepted (even if it would be dropped).
+        RuleFor(r => r.VehicleRegistration).MaximumLength(MaxVehicleRegistrationLength);
+        RuleFor(r => r.PropertyAddress).MaximumLength(MaxPropertyAddressLength);
     }
 }
 

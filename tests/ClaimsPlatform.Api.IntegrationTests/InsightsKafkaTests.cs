@@ -1,6 +1,7 @@
 using ClaimsPlatform.Api.Claims;
 using ClaimsPlatform.Api.Insights;
 using ClaimsPlatform.Api.Reference;
+using Microsoft.EntityFrameworkCore;
 using Shouldly;
 
 namespace ClaimsPlatform.Api.IntegrationTests;
@@ -13,6 +14,14 @@ public sealed class InsightsKafkaTests(PostgresFixture postgres, KafkaFixture ka
     [Fact]
     public async Task Claim_changes_made_through_the_api_show_up_on_the_dashboards()
     {
+        // The publisher sends every unpublished outbox row in the shared database, including other tests' events,
+        // which would move the dashboards while this test measures them. Only this test's own events should flow.
+        await using (var db = postgres.NewDbContext())
+        {
+            await db.OutboxMessages.Where(m => m.PublishedAt == null)
+                .ExecuteUpdateAsync(s => s.SetProperty(m => m.PublishedAt, DateTimeOffset.UtcNow));
+        }
+
         var suffix = Guid.NewGuid().ToString("N");
         await using var api = new ApiFactory(postgres.ConnectionString, new Dictionary<string, string?>
         {

@@ -54,11 +54,15 @@ public static class ManagerEndpoints
         if (assignedOfficerId is not null) query = query.Where(c => c.AssignedOfficerId == assignedOfficerId);
 
         var total = await query.CountAsync(ct);
-        var items = await query
-            .Include(c => c.Market).Include(c => c.AssignedOfficer).ThenInclude(u => u!.Market)
-            .OrderByDescending(c => c.SubmittedAt).ThenByDescending(c => c.Number)
-            .Skip((pageNumber - 1) * size).Take(size)
-            .ToListAsync(ct);
+        // Worked out in 64 bits: (page - 1) * size can overflow an int and wrap to the wrong offset.
+        var offset = (long)(pageNumber - 1) * size;
+        var items = offset >= total
+            ? []
+            : await query
+                .Include(c => c.Market).Include(c => c.AssignedOfficer).ThenInclude(u => u!.Market)
+                .OrderByDescending(c => c.SubmittedAt).ThenByDescending(c => c.Number)
+                .Skip((int)offset).Take(size)
+                .ToListAsync(ct);
 
         return Results.Ok(new PagedResult<StaffClaimSummary>(items.Select(ClaimViews.StaffSummary).ToList(), pageNumber, size, total));
     }

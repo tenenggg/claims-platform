@@ -197,10 +197,10 @@ Claimants don't see reserves, reserve changes, internal rejection notes or reass
 - `marketCode` must be a known market.
 - `incidentType` must belong to `line`.
 - `incidentDate` must not be in the future.
-- `description` and `location` are required (description up to 2000 characters).
-- `amountClaimed` must be > 0.
-- `policyNumber` must not be empty (C4).
-- `vehicleRegistration` is required for Motor; `propertyAddress` is required for Property (C3).
+- `description` and `location` are required (description up to 2000 characters, location up to 200).
+- `amountClaimed` must be > 0, with at most 2 decimal places and 16 digits before the point.
+- `policyNumber` must not be empty (C4), up to 50 characters.
+- `vehicleRegistration` is required for Motor; `propertyAddress` is required for Property (C3). Whatever the line, `vehicleRegistration` is at most 20 characters and `propertyAddress` at most 200.
 
 ### Public and shared
 
@@ -228,7 +228,7 @@ Claimants don't see reserves, reserve changes, internal rejection notes or reass
 | GET | `/api/claims/assigned` | Officer | — | 200 `ClaimSummary[]`: open claims assigned to the caller | 403 |
 | POST | `/api/claims/{id}/pick-up` | Officer in the claim's market | — | 200 `StaffClaimView` (status → UnderReview, assigned to caller) | 403, 404, 409 (not Submitted / already taken; conflict) |
 | POST | `/api/claims/{id}/info-requests` | Assigned officer | `{message}` (required, up to 2000 characters) | 200 `StaffClaimView` (status → InfoRequested) | 400, 403, 404, 409 (not UnderReview; conflict) |
-| POST | `/api/claims/{id}/reserve` | Assigned officer | `{amount, reason}` (amount ≥ 0, reason required) | 200 `StaffClaimView` | 400, 403, 404, 409 (not UnderReview or InfoRequested; conflict) |
+| POST | `/api/claims/{id}/reserve` | Assigned officer | `{amount, reason}` (amount ≥ 0, at most 9,999,999,999,999,999.99 so it fits the column; reason required) | 200 `StaffClaimView` | 400, 403, 404, 409 (not UnderReview or InfoRequested; conflict) |
 | POST | `/api/claims/{id}/approve` | Assigned officer | `{approvedAmount, note?}` (> 0 and ≤ amountClaimed; `note` is stored as the history entry's note) | 200 `StaffClaimView` (status → Approved, reserve = approvedAmount) | 400, 403, 404, 409 (not UnderReview; conflict) |
 | POST | `/api/claims/{id}/reject` | Assigned officer | `{reasonCode, note}` (known reason; note required) | 200 `StaffClaimView` (status → Rejected, reserve = 0) | 400, 403, 404, 409 (not UnderReview or InfoRequested; conflict) |
 | POST | `/api/claims/{id}/settle` | Assigned officer | — | 200 `StaffClaimView` (status → Settled, reserve = 0) | 403, 404, 409 (not Approved; conflict) |
@@ -251,7 +251,8 @@ Insights data comes from the Kafka-fed projections, so it can lag a few seconds 
 **How the projections are updated.** Each event carries the claim's state before and after the change (see the payload table), so the consumer never reads the claims tables:
 - **Workload and exposure:** take the claim out of its previous (officer, status) bucket and the previous reserve out of its previous (market, line, status) bucket, then add it to the current ones. Only open statuses are counted, so a rejected or settled claim simply drops out. A reserve change keeps the status, so only the total moves.
 - **Performance:** ClaimApproved and ClaimRejected add a decision (and the submitted-to-decided time) to the officer's row for the event's UTC date; ClaimRejected and ClaimSettled add a closed claim.
-- **Idempotency and offsets:** the event id goes into `ProcessedEvent` in the same transaction, and the Kafka offset is committed only after it. If the database is down, the consumer goes back to the same message and retries. An unreadable message or an unknown payload version is logged and skipped.
+- **Atomic updates:** each change is a SQL upsert that adds a delta (`… ON CONFLICT DO UPDATE SET n = n + delta`), never read-then-write, and rows are touched in a fixed order. Events applied at the same time (several consumer instances, or a redelivery overlapping the original) can't overwrite each other's counts. *Changed after a review:* the first version read and rewrote rows through EF Core, which lost updates under concurrency.
+- **Idempotency and offsets:** the event id is inserted into `ProcessedEvent` first, in the same transaction (`ON CONFLICT DO NOTHING`); if it's already there, nothing else runs. The Kafka offset is committed only after the transaction. If the database is down, the consumer goes back to the same message and retries. An unreadable message or an unknown payload version is logged and skipped.
 - **Restart after a hard kill:** a consumer that was killed without closing stays in the consumer group until its session times out (about 45 seconds), so the dashboards pause for that long. A normal shutdown closes the consumer and the pause doesn't happen.
 
 ## Libraries
