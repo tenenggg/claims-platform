@@ -55,7 +55,7 @@ Build a claims platform for an insurer handling **motor and property claims acro
 - Flagged that `docs/BRIEF.md` contains the client's name verbatim, which conflicts with the no-branding rule if committed.
 
 **What I accepted:**
-- 
+- Option 1: redact the client name from `docs/BRIEF.md` (replaced with "An insurer's APAC business" / "client") and commit it, so the repo keeps the original requirements.
 
 **What I challenged:**
 - 
