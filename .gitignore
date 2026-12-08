@@ -1,0 +1,14 @@
+# Build output
+bin/
+obj/
+TestResults/
+
+# IDE and user files (can contain absolute local paths)
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
+
+# Local environment
+.env

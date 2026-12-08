@@ -185,7 +185,7 @@ Claimants don't see reserves, reserve changes, internal rejection notes or reass
 
 | Method | Path | Who | Request | Success | Errors |
 |---|---|---|---|---|---|
-| GET | `/api/health` | Anyone | — | 200 `{status}` | — |
+| GET | `/api/health` | Anyone | — | 200 `{status: "ok"}` | 503 `{status: "unavailable"}` (database unreachable) |
 | GET | `/api/auth/dev-users` | Anyone (Development only) | — | 200 `UserSummary[]` | 404 (outside Development) |
 | POST | `/api/auth/dev-login` | Anyone (Development only) | `{userId}` | 200 `{token, user: UserSummary}` | 400, 404 (unknown user; outside Development) |
 | GET | `/api/reference-data` | Any role | — | 200 `ReferenceData` | — |

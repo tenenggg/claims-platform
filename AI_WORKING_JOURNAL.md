@@ -233,3 +233,28 @@ An insurer handling motor and property claims across six markets needs a platfor
 
 **What I overrode and why:**
 - Nothing.
+
+### 2026-12-08 — Slice 0: solution skeleton, local infrastructure and health check
+
+**Date:** 2026-12-08
+**Task:** Build the solution skeleton, Docker Compose for PostgreSQL and Kafka, a health endpoint and a Testcontainers test harness.
+
+**My prompt:**
+> Slice 0 with the default scope: solution skeleton, Compose, health endpoint, test harness. Don't touch domain, auth, Kafka code, Angular, or docs except the README. Tests: health returns 200 with a real Postgres, 503 when the database is unreachable, and an unknown route returns 404 problem details. Plan first and wait for approval.
+
+**What AI proposed:**
+- A plan: one API project with module folders added as slices need them, Postgres on host port 5433 because 5432 was already in use, Kafka 4.x in KRaft mode, and a health check that queries the database (adding 503 to the health row of the API contract).
+- During the build:
+  - Pinned the Microsoft packages to 10.0.15, because the newest versions target .NET 11.
+  - Turned off Kafka's automatic topic creation, because the app creates the topic in slice 4.
+  - Ran the tests in a "Testing" environment so local settings can't leak in.
+  - Flagged that test output includes the API's logs.
+
+**What I accepted:**
+- The plan and all the choices made during the build.
+
+**What I challenged:**
+- Nothing.
+
+**What I overrode and why:**
+- Nothing.
