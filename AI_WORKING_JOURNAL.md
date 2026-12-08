@@ -466,3 +466,35 @@ An insurer handling motor and property claims across six markets needs a platfor
 
 **What I overrode and why:**
 - Nothing.
+
+### 2026-12-08 — Slice 7: Angular frontend
+
+**Date:** 2026-12-08
+**Task:** A web app for the three roles on top of the finished API: claimants report and track claims, officers work their queue and claims, managers see the dashboards and assign claims.
+
+**My prompt:**
+> More than 90 minutes were left, so I asked for the full frontend including the manager dashboard. For the two decisions (styling, and how the app reaches the API) I asked "what u recommend" and went with the recommendations.
+
+**What AI proposed:**
+- Plan:
+  - An Angular app in `web/` (standalone components, signals) with dev sign-in, the claimant's list, submit form and claim page, the officer's queue, assigned list, claim actions and market dashboard, and the manager's dashboard (refreshing every 15 seconds), claim search and assignment.
+  - Decision 1, styling: plain CSS (recommended) or Angular Material. Plain CSS is quicker and has nothing to set up; Material looks more polished but costs theme setup and a dependency.
+  - Decision 2, API access: the Angular dev server proxies `/api` to the API (recommended), or CORS in the API. The proxy needs no backend change; CORS is closer to a separate deployment but changes the backend.
+  - The buttons shown on a claim mirror the API's lifecycle rules, and a 409 offers a reload. The submit form makes one idempotency key per form, so a double submit can't create two claims.
+- During the build:
+  - Angular 21.2 instead of 22, because Angular 22 needs a newer Node than the machine had. Upgrading Node on the machine was the alternative.
+  - Removed the generated Angular logo favicon, because the rules ban logos.
+  - Unit tests (Vitest): which actions each role gets per status, sign-in and route guards, the submit form's line-specific field, and error messages.
+  - A smoke test in headless Chrome against the real API and Kafka: a claimant submits, Officer B1 picks up, approves and marks it paid, the officer and manager dashboards show the right sections, and a wrong-role URL redirects. The script is kept outside the repo because it uses machine-specific paths.
+- Found and fixed:
+  - A template loop variable named `line` hid the component's `line` signal and broke the build. Renamed.
+  - ARCHITECTURE.md said the logs carry a correlation id, which was never built. The doc now says so and notes that error responses carry a `traceId`. This was missed in slice 6's docs check.
+
+**What I accepted:**
+- The plan with both recommendations (plain CSS, dev-server proxy), the build choices and the fixes, as listed above.
+
+**What I challenged:**
+- Nothing.
+
+**What I overrode and why:**
+- Nothing.

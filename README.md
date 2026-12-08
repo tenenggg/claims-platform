@@ -7,12 +7,13 @@ A claims platform for motor and property claims across six markets. Claimants re
 - Assumptions and open questions: [docs/ASSUMPTIONS.md](docs/ASSUMPTIONS.md)
 - How AI was used: [AI_WORKING_JOURNAL.md](AI_WORKING_JOURNAL.md)
 
-Runs locally only. The backend is complete; there is no frontend yet (see the build plan in ARCHITECTURE.md).
+Runs locally only: an ASP.NET Core API, PostgreSQL and Kafka in Docker Compose, and an Angular web app.
 
 ## Prerequisites
 
 - .NET 10 SDK
 - Docker with Docker Compose
+- Node.js 20.19+, 22.12+ or 24+ with npm (for the web app)
 
 ## Run
 
@@ -22,7 +23,14 @@ docker compose up -d
 
 # 2. Start the API (http://localhost:5009)
 dotnet run --project src/ClaimsPlatform.Api
+
+# 3. In a second terminal, start the web app (http://localhost:4200)
+cd web
+npm install
+npm start
 ```
+
+- Web app: http://localhost:4200. Sign in by picking a seeded user (no passwords).
 
 - Health check: http://localhost:5009/api/health
 - API reference (Scalar): http://localhost:5009/scalar
@@ -60,9 +68,17 @@ There are no passwords: pick a user and get a token from `POST /api/auth/dev-log
 
 Markets: MKT-A (USD), MKT-B (EUR), MKT-C (GBP), MKT-D (SGD), MKT-E (AUD), MKT-F (CAD). Each claim is in its market's currency; there is no currency conversion.
 
-## Walkthrough
+## Using the web app
 
-One claim from submission to payment, then the manager's dashboards. Run it in a POSIX shell (bash, zsh or Git Bash) with the API running.
+1. Sign in as **Claimant One**, choose **Report a claim**, and submit a claim in MKT-B. You land on the claim's page.
+2. Sign out and sign in as **Officer B1** (MKT-B). The claim is in the **Queue**: pick it up, then request information, change the reserve, approve or reject. Only the actions the claim's status allows are shown.
+3. As **Claimant One** again, open the claim and reply to the information request.
+4. As **Officer B1**, approve and **Mark as paid**. **My market** shows MKT-B's workload and performance.
+5. Sign in as **Manager One**: the **Dashboard** shows exposure per currency, workload and performance across all markets (it refreshes every 15 seconds); **All claims** searches every claim, and a claim's page lets the manager assign or reassign it.
+
+## Walkthrough with curl
+
+The same flow against the API directly: one claim from submission to payment, then the manager's dashboards. Run it in a POSIX shell (bash, zsh or Git Bash) with the API running.
 
 ```sh
 API=http://localhost:5009
@@ -126,6 +142,13 @@ dotnet test
 - Unit tests need nothing.
 - Integration tests start their own PostgreSQL and Kafka containers with Testcontainers, so Docker must be running. They don't need `docker compose up`. The first run pulls the images; after that the suite takes about 30 seconds.
 
+Web app unit tests (auth and route guards, which actions each role gets per status, the claim form, error messages):
+
+```sh
+cd web
+npm test -- --watch=false
+```
+
 ## Project layout
 
 ```
@@ -140,6 +163,11 @@ src/ClaimsPlatform.Api/
 tests/
   ClaimsPlatform.Api.UnitTests/         lifecycle rules, validation, events
   ClaimsPlatform.Api.IntegrationTests/  API, database, Kafka and dashboards end to end
+web/src/app/
+  api/             API client and response types
+  auth/            dev sign-in, token interceptor, role guards
+  pages/           sign-in, claimant, officer and manager screens
+  shared/          claim table, formatting and error messages
 docs/              problem statement, assumptions, architecture
 ```
 
@@ -147,6 +175,7 @@ docs/              problem statement, assumptions, architecture
 
 | Service | Host port | Notes |
 |---|---|---|
+| Web app | 4200 | Angular dev server; proxies `/api` to the API |
 | API | 5009 | |
 | PostgreSQL | 5433 | Not 5432, to avoid clashing with a local Postgres. User, password and database are all `claims` (local development only). |
 | Kafka | 9092 | Single broker, KRaft mode |
@@ -155,6 +184,7 @@ Stop everything with `docker compose down`. Add `-v` to also delete the database
 
 ## Troubleshooting
 
-- **A port is already in use.** Something else is on 5009, 5433 or 9092. Stop it, or change the port in `docker-compose.yml` and `appsettings.Development.json`.
+- **A port is already in use.** Something else is on 4200, 5009, 5433 or 9092. Stop it, or change the port in `docker-compose.yml` and `appsettings.Development.json`.
 - **Dashboards stop updating for about 45 seconds after a restart.** This happens only if the previous API process was killed rather than stopped (Ctrl+C). Kafka keeps the old consumer in its group until its session times out, then the new one catches up.
+- **The web app says it can't reach the API.** Start the API first (`dotnet run --project src/ClaimsPlatform.Api`); the web app's dev server forwards `/api` to port 5009.
 - **Dashboards are missing older claims.** Dashboards are built from events. A database that has claims created before the outbox existed (an early local build) won't show those claims. Start clean with `docker compose down -v`.

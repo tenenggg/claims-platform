@@ -265,17 +265,19 @@ Insights data comes from the Kafka-fed projections, so it can lag a few seconds 
 | Validation | FluentValidation | DataAnnotations |
 | API docs | Microsoft.AspNetCore.OpenApi + Scalar UI | Swashbuckle |
 | API contract | Endpoints, shapes and error codes agreed in the API contract section of this doc before coding; the generated OpenAPI is published | Hand-written `openapi.yaml` first |
-| Logging | Built-in `ILogger`, JSON console output, correlation id | Serilog |
+| Logging | Built-in `ILogger`, JSON console output. A correlation id was planned but not built; error responses carry ASP.NET Core's `traceId` | Serilog |
 | Unit tests | xUnit + Shouldly | NUnit, FluentAssertions (v8 is commercially licensed) |
 | Integration tests | WebApplicationFactory + Testcontainers (PostgreSQL, Kafka) | EF InMemory / SQLite (can't test `xmin`, partial indexes or transactions) |
 | Kafka client | Confluent.Kafka | MassTransit |
 | Avoided | MediatR, AutoMapper | Commercial licences; not needed at this size |
+| Frontend | Angular 21 (standalone components, signals), plain CSS, Vitest | Angular 22 (needs Node 24.15+, newer than the development machine had); Angular Material (theme setup and a dependency to explain, for little gain on a few screens) |
+| Frontend to API | Angular dev server proxies `/api` to the API, so the browser sees one origin | CORS in the API (a backend change, and only needed once the app is deployed separately) |
 
 ## Local development
 
 - `docker compose up -d` starts PostgreSQL 17 and Kafka (`apache/kafka`, KRaft mode, single broker, no ZooKeeper).
 - The API runs with `dotnet run`. In Development it applies migrations and seeds markets and users. The outbox publisher creates the Kafka topic on first use.
-- The Angular app (if built) runs with `npm start`.
+- The Angular app runs with `npm start` in `web/` on http://localhost:4200. Its dev server proxies `/api` to the API on port 5009, so there's no CORS setup.
 - Exact commands live in the README.
 
 ## Deliberately not building
@@ -308,7 +310,8 @@ These are left out on purpose to fit the 5-hour cap. Each is a known gap, not an
 - Deployment, CI/CD and cloud infrastructure (local only).
 
 **Frontend**
-- Anything beyond the core claimant and officer screens, and only if time permits.
+- Anything beyond the screens built: sign-in, the claimant's list, submit form and claim page; the officer's queue, assigned list, claim actions and market dashboard; the manager's dashboard, claim search and assignment.
+- Frontend end-to-end tests (a headless-browser smoke run was done by hand), accessibility review, and a production build served by the API.
 
 ## Build plan
 
@@ -321,6 +324,6 @@ These are left out on purpose to fit the 5-hour cap. Each is a known gap, not an
 | 4 | Outbox and Kafka publisher | 35m | Done |
 | 5 | Insights consumer and dashboards (workload, performance, exposure) | 40m | Done; SQL fallback not needed |
 | 6 | README, docs, final branding and path scan | 20m | Done |
-| 7 | Angular, if time permits | remainder | Not started |
+| 7 | Angular, if time permits | remainder | Done: claimant, officer and manager screens |
 
 The backend totals about 4h20m. **Checkpoint at the 3-hour mark:** if slice 4 isn't done, use the SQL fallback for dashboards.
