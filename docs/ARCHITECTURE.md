@@ -31,6 +31,14 @@ Angular app ──REST──▶ ASP.NET Core API (modular monolith)
 | 6 | Duplicate submission | `Idempotency-Key` header + unique index on (claimant, key) | Content-based dedupe | Exact and safe under retries. A repeat with the same body returns the original claim; the same key with a different body is rejected. Content matching can block a genuine second claim or miss a duplicate with a typo. |
 | 7 | Auth | Dev-login endpoint issuing a signed JWT | Fake user-id header | Uses the standard ASP.NET Core auth pipeline and policies. A real identity provider replaces the dev-login endpoint through configuration. |
 | 8 | Local dev | Docker Compose for PostgreSQL and Kafka; API and web app run directly | Everything in Compose | Fast inner loop with a debugger. Matches the "docker compose plus simple run commands" requirement. |
+| 9 | Manager scope | Managers see and act across all six markets (no MarketId) | Managers limited to their own market | The brief's problem is that managers have no real-time view of outstanding claims and exposure across the business. Dashboards can still filter by market. |
+| 10 | Reject while info requested | An assigned officer can reject from InfoRequested as well as UnderReview | Reject only from UnderReview (L1 as first written) | Otherwise a claimant who never replies keeps the claim open forever, and its reserve keeps counting toward exposure. |
+| 11 | Who can be reassigned | Managers reassign only claims in UnderReview or InfoRequested | Also allow reassigning Approved claims | Reassignment spreads work that's still in progress. An approved claim only needs marking paid, and keeps the officer who approved it. |
+| 12 | Officer access to insights | Officers see workload and performance for their own market; exposure is manager-only | Dashboards for managers only | The brief says claims staff see team workload and performance. |
+| 13 | Performance over a period | One projection row per officer per day (`OfficerDailyPerformance`) | Running totals per officer, reporting all-time figures only | Running totals can't be filtered by date, and P2 measures performance over a period. |
+| 14 | Reused idempotency key | Store a hash of the request body: same key and body returns the original claim; same key with a different body returns 409 | Return the original claim without comparing bodies | Catches client bugs that reuse a key for a different claim, instead of silently returning the wrong one. |
+| 15 | Market of a claim | The claimant chooses the market when submitting (M5) | Take the market from the claimant's profile | Only officers have a market (M3); claimants don't. |
+| 16 | Where the API contract lives | The API contract section of this doc, agreed before coding; the generated OpenAPI is published | A separate `docs/API.md`, or a hand-written `openapi.yaml` first | One design document, and no second spec to keep in sync with the code. |
 
 **Fallback:** if the outbox and Kafka publisher aren't done by the 3-hour mark, dashboards query the claims tables directly and the Insights consumer is cut.
 
@@ -241,17 +249,35 @@ Insights data comes from the Kafka-fed projections, so it can lag a few seconds 
 - The Angular app (if built) runs with `npm start`.
 - Exact commands live in the README.
 
-## Out of scope
+## Deliberately not building
 
-The items in [ASSUMPTIONS.md](ASSUMPTIONS.md#out-of-scope-for-a-5-hour-build), and also:
+These are left out on purpose to fit the 5-hour cap. Each is a known gap, not an oversight.
+
+**Product scope**
+- Payment processing and bank integration.
+- File storage, virus scanning and previews (attachments are metadata at most).
+- Email, SMS and push notifications.
+- Policy administration and coverage checks.
+- Fraud detection and automatic triage.
+- Actuarial reserving (IBNR), reinsurance, deductibles and excess logic.
+- Live FX rates.
+- Rules that vary by market (regulatory deadlines, language or localisation).
+- Data retention, GDPR erasure and regulatory reporting.
+- Historical analytics, a BI warehouse and trend dashboards.
+
+**Architecture and infrastructure**
 - A second service or API gateway.
+- Real authentication and authorisation (SSO, OAuth or an identity provider), password flows and refresh tokens.
 - SignalR or WebSocket push (polling is used instead).
 - ETag/If-Match for stale screens.
 - A schema registry (versioned JSON is used instead).
-- A dead-letter topic.
-- Refresh tokens.
+- A dead-letter topic, and retries beyond the basics.
+- Scaling and resilience (high availability).
 - Containerising the API.
-- Any frontend beyond the core claimant and officer screens.
+- Deployment, CI/CD and cloud infrastructure (local only).
+
+**Frontend**
+- Anything beyond the core claimant and officer screens, and only if time permits.
 
 ## Build plan
 

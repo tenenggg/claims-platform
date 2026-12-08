@@ -94,17 +94,4 @@ If there is no reply, I will build on the assumptions below.
 
 ## Out of scope for a 5-hour build
 
-- Real authentication and authorisation (SSO, OAuth or identity provider), password flows
-- Payment processing and bank integration
-- File storage, virus scanning and previews (metadata at most)
-- Email, SMS and push notifications
-- Policy administration and coverage checks
-- Fraud detection and automatic triage
-- Actuarial reserving (IBNR), reinsurance, deductibles and excess logic
-- Live FX rates
-- Rules that vary by market (regulatory deadlines, language or localisation)
-- Data retention, GDPR erasure and regulatory reporting
-- Historical analytics, a BI warehouse and trend dashboards
-- Scaling and resilience (HA, retries and dead-letter queues beyond the basics, schema registry)
-- Deployment, CI/CD and cloud infrastructure (local only)
-- A polished frontend: if there's time, the core claimant and officer screens only
+See [Deliberately not building](ARCHITECTURE.md#deliberately-not-building) in ARCHITECTURE.md.

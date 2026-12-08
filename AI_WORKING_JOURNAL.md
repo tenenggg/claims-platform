@@ -186,3 +186,27 @@ An insurer handling motor and property claims across six markets needs a platfor
 
 **What I overrode and why:**
 - Nothing.
+
+### 2026-12-08 — Consolidating decisions and scope
+
+**Date:** 2026-12-08
+**Task:** Record every decision made so far, with alternatives and reasons, and one list of what's deliberately not being built.
+
+**My prompt:**
+> Write docs/DESIGN.md with each decision, the alternatives rejected, and the reason. Include a "Deliberately not building" section. Log it and commit.
+>
+> Follow-up: B, and use the decisions already recorded. Don't create DESIGN.md. Expand the Decisions table in ARCHITECTURE.md, merge both out-of-scope lists into one "Deliberately not building" section there, and replace the list in ASSUMPTIONS.md with a pointer. Don't change any decision.
+
+**What AI proposed:**
+- Flagged that a separate DESIGN.md would repeat the Decisions table and both out-of-scope lists, so the copies would drift apart.
+- Two options: A, make DESIGN.md the single decision record and have ARCHITECTURE.md link to it (recommended); B, no new file, expand ARCHITECTURE.md instead.
+
+**What I accepted:**
+- The AI's point that a separate DESIGN.md would drift from ARCHITECTURE.md.
+
+**What I challenged:**
+- Nothing.
+
+**What I overrode and why:**
+- Chose option B (no new file) over the AI's recommended option A, to keep the decisions in one document.
+- Dropped my earlier plan to write a separate DESIGN.md.
